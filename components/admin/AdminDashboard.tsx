@@ -17,6 +17,7 @@ import RamsTab from "@/components/admin/RamsTab"
 import IncidentsTab from "@/components/admin/IncidentsTab"
 import RetentionTab from "@/components/admin/RetentionTab"
 import VariationsTab from "@/components/admin/VariationsTab"
+import DebtTab from "@/components/admin/DebtTab"
 import VerticalPrompt from "@/components/admin/VerticalPrompt"
 import JobRetentionCard from "@/components/admin/JobRetentionCard"
 import JobSchemeCard from "@/components/admin/JobSchemeCard"
@@ -102,7 +103,7 @@ interface Props {
  * Tabs gated by plan in the nav. Only tabs that are new -- see the comment at
  * the filter below for why the older ones are not in this list.
  */
-const NEW_GATED_TABS = new Set(["retention", "variations"])
+const NEW_GATED_TABS = new Set(["retention", "variations", "debt"])
 
 export default function AdminDashboard({ user, userData, company, jobs, signins, alerts, pendingQA, teamMembers, jobAssignments, checklistTemplates, diaryEntries, resolvedAlerts, defaultTab, trialExpiredAndUnpaid, support, serverNow, schedulesCount = 0, schemesEnabled = false }: Props) {
   // One clock for the whole dashboard. It reads `serverNow` on the first
@@ -2635,6 +2636,7 @@ export default function AdminDashboard({ user, userData, company, jobs, signins,
         {activeTab === "incidents" && <IncidentsTab />}
         {activeTab === "retention" && <RetentionTab />}
         {activeTab === "variations" && <VariationsTab />}
+        {activeTab === "debt" && <DebtTab />}
         {activeTab === "settings" && <SettingsTab isSuperadmin={viewerIsSuperadmin} schemesEnabled={schemesEnabled} />}
 
         {activeTab === "support" && <SupportTab />}

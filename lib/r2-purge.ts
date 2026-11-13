@@ -159,6 +159,10 @@ export const MEDIA_COLUMNS: Array<{ table: string; columns: string[] }> = [
   { table: "rams_documents", columns: ["document_url", "document_path"] },
   { table: "toolbox_talks", columns: ["document_url", "document_path"] },
   { table: "checklist_run_items", columns: ["photo_url", "video_url"] },
+  // Debt recovery uploads: the signed contract, invoice copies, notices received.
+  { table: "jobs", columns: ["contract_file_path"] },
+  { table: "job_invoices", columns: ["file_path"] },
+  { table: "payment_notices_received", columns: ["file_path"] },
 ]
 
 /**

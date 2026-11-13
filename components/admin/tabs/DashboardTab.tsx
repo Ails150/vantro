@@ -230,6 +230,10 @@ export default function DashboardTab({
         <CapturedLine captured={captured} onNavigate={onNavigate} />
       )}
 
+      {/* Overdue invoices, from Debt recovery. Same shape as the line above;
+          renders nothing until there is something overdue to say. */}
+      {plan === "suite" && <OverdueLine onNavigate={onNavigate} />}
+
       {/* Four tiles, 12px gutters. Label, figure, one line of context. */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {tiles.map((t) => (
@@ -616,6 +620,37 @@ function CapturedLine({
       <span className="text-sm text-ink">
         <span className="text-xs font-medium uppercase tracking-wide text-ink-subtle">Captured this month</span>
         <span className="mt-0.5 block">{captured.sentence}</span>
+      </span>
+      <ArrowRight size={14} className="shrink-0 text-ink-subtle transition-transform duration-fast ease-out group-hover:translate-x-0.5" />
+    </button>
+  )
+}
+
+/**
+ * Suite-only: "3 invoices overdue, £12,400, oldest 47 days". Fetches its own
+ * sentence so the page's data contract does not change. Silent while loading,
+ * on error, and when nothing is overdue.
+ */
+function OverdueLine({ onNavigate }: { onNavigate: (tab: string) => void }) {
+  const [sentence, setSentence] = React.useState<string | null>(null)
+  React.useEffect(() => {
+    let cancelled = false
+    fetch("/api/admin/debt/overdue")
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (!cancelled && d && typeof d.sentence === "string") setSentence(d.sentence) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+  if (!sentence) return null
+  return (
+    <button
+      type="button"
+      onClick={() => onNavigate("debt")}
+      className="group mb-4 flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-canvas px-4 py-3 text-left transition-colors duration-fast ease-out hover:bg-surface-hover"
+    >
+      <span className="text-sm text-ink">
+        <span className="text-xs font-medium uppercase tracking-wide text-ink-subtle">Overdue</span>
+        <span className="mt-0.5 block">{sentence}</span>
       </span>
       <ArrowRight size={14} className="shrink-0 text-ink-subtle transition-transform duration-fast ease-out group-hover:translate-x-0.5" />
     </button>

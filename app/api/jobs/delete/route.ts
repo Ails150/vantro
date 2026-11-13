@@ -18,6 +18,13 @@ export async function POST(request: Request) {
   const jobId = await ownedJobId(service, body?.jobId, userData.company_id)
   if (!jobId) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
 
+  // Invoices are debt evidence and are never deleted (job_invoices.job_id is
+  // ON DELETE RESTRICT). Say so plainly rather than failing on the constraint.
+  const { count: invoiceCount } = await service.from('job_invoices').select('id', { count: 'exact', head: true }).eq('job_id', jobId).eq('company_id', userData.company_id)
+  if (invoiceCount) {
+    return NextResponse.json({ error: 'This job has invoices recorded under Debt recovery, so it cannot be deleted. Archive it instead.', code: 'HAS_INVOICES' }, { status: 409 })
+  }
+
   const { data: shifts } = await service.from('signins').select('signed_in_at').eq('job_id', jobId).limit(20000)
   if (await anyWeekLocked(service, userData.company_id, (shifts || []).map((s: any) => s.signed_in_at))) {
     return NextResponse.json({ error: 'This job has shifts in an approved payroll week. Unlock that week first.', code: 'WEEK_LOCKED' }, { status: 423 })

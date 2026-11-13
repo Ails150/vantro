@@ -24,7 +24,7 @@ import type { LucideIcon } from "lucide-react"
 import {
   BadgeCheck, Banknote, Bell, BookOpen, Briefcase, Building2, Calendar,
   CreditCard,
-  CalendarClock, ChartColumn, FilePenLine, FileSearch, Footprints, Gauge, HardHat, LayoutDashboard,
+  CalendarClock, ChartColumn, FilePenLine, HandCoins, FileSearch, Footprints, Gauge, HardHat, LayoutDashboard,
   LifeBuoy, ListChecks, Map, MapPinned, PiggyBank, Settings, ShieldCheck, Siren, TrendingUp, TriangleAlert,
   Users, Wrench,
 } from "lucide-react"
@@ -104,6 +104,9 @@ const moneyTabs: AdminTab[] = [
   { id: "payroll", label: "Payroll", icon: Banknote },
   { id: "variations", label: "Variations", icon: FilePenLine },
   { id: "retention", label: "Retention", icon: PiggyBank },
+  // Debt recovery closes the group: it is where money owed ends up when the
+  // other three did not collect it.
+  { id: "debt", label: "Debt recovery", icon: HandCoins },
 ]
 
 const setupTabsGroup: AdminTab[] = [

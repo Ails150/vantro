@@ -68,6 +68,12 @@ export type PackManifest = {
   }
   /** How much of the above is capture-time evidence and how much is not. */
   coverage: PackCoverage
+  /** Debt Pack only (view_type 'debt_pack'): the signed snapshot of every
+   *  figure and fact the pack states (lib/debt/model.ts snapshot()), and its
+   *  SHA-256 over canonicalJson. Covered by the signature like every other
+   *  field; /verify needs no change to check it. */
+  debt?: unknown
+  debtSnapshotSha256?: string
 }
 
 function sha256Hex(input: string | Buffer): string {
