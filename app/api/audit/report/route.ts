@@ -6,6 +6,7 @@ import { createClient, createServiceClient } from "@/lib/supabase/server"
 import { isDashboardRole } from "@/lib/company-context"
 
 import { fetchAuditData } from "@/lib/audit/data"
+import { isDrawnSignature } from "@/lib/variation-document"
 import { attendanceCells } from "@/lib/audit/attendance"
 import { createPackRecord, type PackIntegrity } from "@/lib/audit/pack"
 
@@ -514,6 +515,14 @@ function renderReport(data: any, narrative: string, narrativeIsAI: boolean, inte
     const cls = conf === 'high' ? 'chip-warn' : 'chip'
     return `<span class="chip ${cls}">AI ${escapeHtml(conf)} confidence</span>`
   }
+  // The drawn signature, as the server drew it from the signer's strokes
+  // (lib/variation-document.ts strokesToSvg). Only ever a base64 SVG data URL
+  // we produced; anything else in the column is not printed. As an <img> the
+  // SVG cannot run script even if it somehow held some.
+  const signatureImage = (svg: any) =>
+    isDrawnSignature(svg)
+      ? `<div style="margin:6px 0;"><img src="${svg}" alt="Signature" style="height:64px;max-width:260px;background:#fff;border:1px solid var(--line);border-radius:4px;padding:4px;"></div>`
+      : ''
   const renderVariationCard = (v: any, idx: number) => {
     // The reference the site and the main contractor both use, not a number
     // invented from this report's ordering -- two reports over overlapping
@@ -553,6 +562,7 @@ function renderReport(data: any, narrative: string, narrativeIsAI: boolean, inte
           <div class="ai-label">Signed by the main contractor</div>
           <div><strong>${escapeHtml(sig.signer_name || 'Unknown')}</strong>${sig.signer_position ? ' &middot; ' + escapeHtml(sig.signer_position) : ''}</div>
           <div class="muted">${escapeHtml(fmtDateTime(sig.decided_at))}${sig.agreed_pence != null ? ' &middot; agreed ' + fmtMoney(Number(sig.agreed_pence) / 100) : ''}</div>
+          ${signatureImage(sig.signature_svg)}
           ${sig.document_sha256 ? `<div class="muted" style="font-family:ui-monospace,Menlo,monospace;font-size:10px;word-break:break-all;">Signed document SHA-256 ${escapeHtml(sig.document_sha256)}</div>` : ''}
         </div>`
         : `<div class="ai-box">
@@ -575,6 +585,11 @@ function renderReport(data: any, narrative: string, narrativeIsAI: boolean, inte
         </div>
         <div class="card-body"><strong>${escapeHtml(v.description || '(no description)')}</strong></div>
         <div class="card-body muted">${valueLine}${labourLine}</div>
+        ${Array.isArray(v.photo_urls) && v.photo_urls.length > 0 ? `
+        <div class="card-body">
+          <div class="muted">Photographs taken with the ${v.kind === 'daywork' ? 'daywork sheet' : 'variation'} (${v.photo_urls.length})</div>
+          <div class="thumbs">${v.photo_urls.map((p: string) => `<img class="thumb" src="${escapeHtml(p)}" alt="">`).join('')}</div>
+        </div>` : ''}
         ${signatureBlock}
         ${sourceText || sourcePhotos.length > 0 || sourceVideo ? `
         <div class="ai-box">

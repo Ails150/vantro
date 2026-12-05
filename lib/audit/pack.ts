@@ -94,6 +94,12 @@ function collectSubjects(data: AuditData) {
     if (q?.photo_path) paths.add(q.photo_path)
     if (q?.video_path) paths.add(q.video_path)
   }
+  // A variation's own photographs, when the pack prints them (pilot). The
+  // row carries photo_paths only when it does, so the manifest covers exactly
+  // what is on the page.
+  for (const v of data.variations || []) {
+    for (const k of v?.photo_paths || []) if (k) paths.add(k)
+  }
   for (const d of data.defects || []) {
     if (d?.photo_path) paths.add(d.photo_path)
     if (d?.video_path) paths.add(d.video_path)

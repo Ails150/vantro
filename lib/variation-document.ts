@@ -177,3 +177,12 @@ export function strokesToSvg(raw: unknown): string | null {
     paths.join("") + `</svg>`
   return `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`
 }
+
+/**
+ * True only for a signature this server drew: a base64 SVG data URL and
+ * nothing else. Anything printed into a pack or a page as a signature image
+ * goes through this first.
+ */
+export function isDrawnSignature(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 200000 && /^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/.test(value)
+}

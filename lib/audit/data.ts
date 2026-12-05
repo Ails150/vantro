@@ -12,6 +12,7 @@
  * the API never selected. Everything audit-related goes through here now.
  */
 
+import { pilotOn } from "@/lib/pilot"
 import { schemeFeatureEnabled } from "../schemes/driver"
 
 // Both key names are in use across the codebase: the audit/report path was
@@ -173,7 +174,7 @@ export async function fetchAuditData(
 
   const { data: company } = await service
     .from("companies")
-    .select("id, name, multi_trade_enabled, plan, geofence_radius_metres")
+    .select("id, slug, name, multi_trade_enabled, plan, geofence_radius_metres")
     .eq("id", companyId).single()
 
   let signinsQ = service.from("signins")
@@ -270,7 +271,7 @@ export async function fetchAuditData(
   // contractor has signed is the single most useful row in this pack, and a
   // register that cannot say so is worth less than the paper it replaces.
   let variationsQ = service.from("variations")
-    .select("id, created_at, status, kind, number, ai_detected, ai_confidence, description, estimated_value, approved_value, labour_hours, materials, client_requestor, raised_by, diary_entry_id, approved_at, sent_at, sent_to_email, signed_at, declined_at, decline_reason, invoiced_at, notes, users!variations_raised_by_fkey(id, name), variation_signatures(decision, signer_name, signer_position, decided_at, agreed_pence, document_sha256, decline_reason)")
+    .select("id, created_at, status, kind, number, ai_detected, ai_confidence, description, estimated_value, approved_value, labour_hours, materials, client_requestor, raised_by, diary_entry_id, approved_at, sent_at, sent_to_email, signed_at, declined_at, decline_reason, invoiced_at, notes, photo_urls, photo_paths, users!variations_raised_by_fkey(id, name), variation_signatures(decision, signer_name, signer_position, decided_at, agreed_pence, document_sha256, decline_reason, signature_svg)")
     .eq("job_id", jobId).order("created_at", { ascending: true })
   if (from) variationsQ = variationsQ.gte("created_at", from)
   if (to) variationsQ = variationsQ.lte("created_at", to + "T23:59:59Z")
@@ -288,9 +289,17 @@ export async function fetchAuditData(
     // re-priced resend, so take the most recent decision.
     const decisions = Array.isArray(v.variation_signatures) ? [...v.variation_signatures] : []
     decisions.sort((a: any, b: any) => String(b.decided_at).localeCompare(String(a.decided_at)))
+    const signature = decisions.find((d: any) => d.decision === "signed") || decisions[0] || null
+    // Pilot: the drawn signature and the variation's own photographs. Off,
+    // the row is exactly what it was -- no signature image, no photos --
+    // so nothing a live company sees changes until the gate is widened.
+    const withMarks = pilotOn("variationRegisterSignature", company)
+    if (signature && !withMarks) delete signature.signature_svg
     variations.push({
       ...v,
-      signature: decisions.find((d: any) => d.decision === "signed") || decisions[0] || null,
+      photo_urls: withMarks ? await signMany(service, v.photo_urls, ttl) : undefined,
+      photo_paths: withMarks ? v.photo_paths || [] : undefined,
+      signature,
       source_diary: v.diary_entry_id ? diaryById[v.diary_entry_id] || null : null,
     })
   }
