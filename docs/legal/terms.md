@@ -112,8 +112,9 @@ what we will include.
 You own the records your company creates in Vantro. We do not sell them, rent
 them, or use them to train AI models for anyone else's benefit.
 
-Some features send text to AI services to classify or summarise it — diary
-entries and walkthrough transcripts. What goes where is listed in
+Some features send text to AI services to summarise it: diary entries and
+other job records for the Audit Pack summary and diary insights, and
+walkthrough transcripts for walk & talk summaries. What goes where is listed in
 `subprocessors.md`. Those services are contractually bound not to train on it.
 
 You can export at any time from within the product.

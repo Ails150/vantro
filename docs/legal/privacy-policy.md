@@ -90,7 +90,7 @@ The full list, with region and purpose, is published at
 `docs/legal/subprocessors.md`. In summary:
 
 - The database, the application servers and the file storage are in the **EU**.
-- **Email, AI text classification, address lookup, push notifications and
+- **Email, AI summaries, address lookup, push notifications and
   billing involve transfers to the United States.**
 - Error monitoring is in the EU, and is scrubbed of tokens, PINs and
   coordinates before anything is sent.

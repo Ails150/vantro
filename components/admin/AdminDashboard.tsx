@@ -2540,15 +2540,12 @@ export default function AdminDashboard({ user, userData, company, jobs, signins,
                           <span className={"text-xs " + sub}>{formatIn(d.created_at, { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
                           {d.ai_alert_type === 'blocker' && <span className="text-xs bg-red-50 text-red-600 border border-red-200 px-2 py-0.5 rounded-full font-bold">BLOCKER</span>}
                           {d.ai_alert_type === 'issue' && <span className="text-xs bg-amber-50 text-amber-600 border border-amber-200 px-2 py-0.5 rounded-full font-semibold">ISSUE</span>}
-                          {d.ai_variation_detected && <span className="text-xs bg-purple-50 text-purple-700 border border-purple-200 px-2 py-0.5 rounded-full font-bold" title="AI detected this as a possible client variation">VARIATION</span>}
+                          {d.ai_variation_detected && <span className="text-xs bg-purple-50 text-purple-700 border border-purple-200 px-2 py-0.5 rounded-full font-bold" title="Marked as a possible client variation">VARIATION</span>}
                         </div>
                         {hasText ? (
                           <p className="text-sm text-gray-700 whitespace-pre-wrap break-words">{d.entry_text}</p>
                         ) : (
                           <p className="text-sm text-gray-400 italic">(no notes)</p>
-                        )}
-                        {d.ai_summary && d.ai_summary !== d.entry_text && (
-                          <p className="text-xs text-gray-500 italic mt-1">{d.ai_summary}</p>
                         )}
                         {hasPhotos && (
                           <div className="flex gap-2 mt-2 flex-wrap">

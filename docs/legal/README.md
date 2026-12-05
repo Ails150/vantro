@@ -96,5 +96,5 @@ changed:
   cap — `20260916120000_retention_policy.sql`.
 - Database and application hosting are in the EU; object storage is in the EU
   jurisdiction — `docs/legal/subprocessors.md`.
-- Email, AI classification, address lookup, push and billing involve transfers
+- Email, AI summaries, address lookup, push and billing involve transfers
   to the US — same file.

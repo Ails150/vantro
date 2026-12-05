@@ -859,8 +859,10 @@ export async function seedDemo(
   counts.photos = photos.length
 
   // --- diary entries -------------------------------------------------------
-  // 40 entries with the AI classification already applied, weighted the way a
-  // real six weeks reads: mostly normal, a scatter of issues, a few blockers.
+  // 40 entries with the issue level a worker would have tapped, weighted the
+  // way a real six weeks reads: mostly normal, a scatter of issues, a few
+  // blockers. Stored exactly as /api/diary stores them: no AI involved, and
+  // ai_summary is the first 80 characters of the text.
   const diaryPlan: Array<{ type: string; pool: readonly string[]; urgency: number }> = []
   const mix = [
     { type: "normal", pool: DIARY_NORMAL, urgency: 1, n: 22 },
@@ -883,22 +885,16 @@ export async function seedDemo(
     const wantsPhoto = plan.type !== "normal" || i % 5 === 0
     const attached = wantsPhoto && photoCursor < photos.length ? [photos[photoCursor++].url] : []
 
+    const entryText = pick(r, plan.pool)
     const { error } = await service.from("diary_entries").insert({
       company_id: companyId,
       job_id: job.id,
       user_id: userId,
-      entry_text: pick(r, plan.pool),
+      entry_text: entryText,
       photo_urls: attached,
-      ai_processed: true,
+      ai_processed: false,
       ai_alert_type: plan.type,
-      ai_summary:
-        plan.type === "blocker"
-          ? "Work stopped, needs a decision from the main contractor."
-          : plan.type === "issue"
-            ? "Progress affected but not stopped."
-            : plan.type === "variation"
-              ? "Possible change to scope, price separately."
-              : "Routine progress.",
+      ai_summary: entryText.trim().slice(0, 80),
       ai_variation_detected: plan.type === "variation",
       is_client_request: plan.type === "variation",
       urgency: plan.urgency,

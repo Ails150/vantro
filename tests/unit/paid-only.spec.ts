@@ -89,7 +89,7 @@ test.describe("fair use", () => {
     expect(PLAN_LIMITS.suite.storage_bytes).toBe(100e9)
     expect(PLAN_LIMITS.suite.receipt_scans).toBe(500)
     expect(PLAN_LIMITS.suite.audit_narratives).toBe(50)
-    expect(PLAN_LIMITS.suite.ai_diary).toBe(3000)
+    expect("ai_diary" in PLAN_LIMITS.suite).toBe(false) // no AI diary exists, so no allowance for one
     expect(PLAN_LIMITS.payroll.receipt_scans).toBe(200)
     expect(PLAN_LIMITS.payroll.video_seconds).toBe(0)
     expect(PLAN_LIMITS.payroll.audit_narratives).toBe(0)

@@ -26,7 +26,6 @@ export type Metric =
   | "storage_bytes"     // everything in R2, kept for good
   | "receipt_scans"     // AI receipt reading
   | "audit_narratives"  // AI written audit pack summaries
-  | "ai_diary"          // AI diary classification, when it exists
 
 export type Limits = Record<Metric, number> & {
   /** Longest single clip, seconds. */
@@ -39,11 +38,11 @@ const GB = 1_000_000_000
 export const PLAN_LIMITS: Record<Plan, Limits> = {
   // There is no Free plan for paid-only companies; listed so a stray legacy
   // row resolves to "nothing" rather than to Suite.
-  free: { video_seconds: 0, storage_bytes: 0, receipt_scans: 0, audit_narratives: 0, ai_diary: 0, clipMaxSeconds: 0 },
+  free: { video_seconds: 0, storage_bytes: 0, receipt_scans: 0, audit_narratives: 0, clipMaxSeconds: 0 },
   // Payroll: receipt photos and AI receipt reading, nothing else. The storage
   // allowance exists only so receipts can be kept; they are small.
-  payroll: { video_seconds: 0, storage_bytes: 100 * GB, receipt_scans: 200, audit_narratives: 0, ai_diary: 0, clipMaxSeconds: 0 },
-  suite: { video_seconds: 600 * 60, storage_bytes: 100 * GB, receipt_scans: 500, audit_narratives: 50, ai_diary: 3000, clipMaxSeconds: 180 },
+  payroll: { video_seconds: 0, storage_bytes: 100 * GB, receipt_scans: 200, audit_narratives: 0, clipMaxSeconds: 0 },
+  suite: { video_seconds: 600 * 60, storage_bytes: 100 * GB, receipt_scans: 500, audit_narratives: 50, clipMaxSeconds: 180 },
 }
 
 /** What each add-on adds. Built, switched off until the owner says yes (ADDONS_ON). */
@@ -63,7 +62,6 @@ const ACCUMULATES: Record<Metric, boolean> = {
   storage_bytes: true,
   receipt_scans: false,
   audit_narratives: false,
-  ai_diary: false,
 }
 
 export function currentPeriod(now = new Date()): string {
@@ -177,7 +175,6 @@ const NAMES: Record<Metric, { what: string; unit: (n: number) => string }> = {
   storage_bytes: { what: "storage", unit: n => `${(n / GB).toFixed(n < 10 * GB ? 1 : 0)} GB` },
   receipt_scans: { what: "AI receipt reading", unit: n => `${n} receipts` },
   audit_narratives: { what: "AI audit summaries", unit: n => `${n} summaries` },
-  ai_diary: { what: "AI diary", unit: n => `${n} entries` },
 }
 
 /** The message a worker or admin sees when a limit is reached. Plain words, a next step, nothing lost. */

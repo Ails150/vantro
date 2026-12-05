@@ -56,7 +56,7 @@ export type Feature =
   | "aiAudit"
   /** Defects, QA reviews and sign-off. */
   | "quality"
-  /** Site diary with AI classification. */
+  /** Site diary: photos, video, and the issue level the worker taps. No AI. */
   | "diary"
   /** Voice walkthroughs. */
   | "walkthroughs"

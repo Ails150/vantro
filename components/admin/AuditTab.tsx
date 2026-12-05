@@ -871,9 +871,6 @@ export default function AuditTab({ jobs, plan }: Props) {
                                             {e.entry_text && !isNoise(e.entry_text) && (
                                               <div className="text-xs text-ink mb-1">{e.entry_text}</div>
                                             )}
-                                            {e.ai_summary && e.ai_summary !== e.entry_text && (
-                                              <div className="text-[11px] text-ink-muted italic mb-1">{e.ai_summary}</div>
-                                            )}
                                             {e.photo_urls && e.photo_urls.length > 0 && (
                                               <div className="flex flex-wrap gap-1 mt-1">
                                                 {e.photo_urls.map((u: string, i: number) => (
@@ -1186,7 +1183,6 @@ export default function AuditTab({ jobs, plan }: Props) {
                     <div key={b.id} className="text-xs mb-3 pb-2 border-b border-line last:border-0">
                       <div className="font-semibold mb-0.5">4.1.{j+1} · {formatDateTime(b.created_at)} · {b.users?.name || "Unknown"}</div>
                       {b.entry_text && <div className="text-ink whitespace-pre-wrap">“{b.entry_text}”</div>}
-                      {b.ai_summary && b.ai_summary !== b.entry_text && <div className="text-ink-muted italic mt-0.5">AI: {b.ai_summary}</div>}
                       {b.photo_urls && b.photo_urls.length > 0 && (
                         <div className="flex gap-1.5 mt-1.5">
                           {b.photo_urls.map((u: string, k: number) => (
@@ -1208,7 +1204,6 @@ export default function AuditTab({ jobs, plan }: Props) {
                     <div key={iss.id} className="text-xs mb-3 pb-2 border-b border-line last:border-0">
                       <div className="font-semibold mb-0.5">4.2.{j+1} · {formatDateTime(iss.created_at)} · {iss.users?.name || "Unknown"}</div>
                       {iss.entry_text && <div className="text-ink whitespace-pre-wrap">“{iss.entry_text}”</div>}
-                      {iss.ai_summary && iss.ai_summary !== iss.entry_text && <div className="text-ink-muted italic mt-0.5">AI: {iss.ai_summary}</div>}
                       {iss.photo_urls && iss.photo_urls.length > 0 && (
                         <div className="flex gap-1.5 mt-1.5">
                           {iss.photo_urls.map((u: string, k: number) => (

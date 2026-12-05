@@ -65,7 +65,7 @@ const INCLUDES: Record<Plan, string[]> = {
     "Everything in Payroll",
     "Signed compliance audit packs",
     "Defects, QA reviews and sign-off",
-    "Site diary with AI classification",
+    "Site diary with photos, video and issue flags",
     "Subcontractor records",
   ],
 }

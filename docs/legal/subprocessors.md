@@ -28,7 +28,7 @@ Last verified: **16 September 2026**.
 | **Sentry** | Error reports and performance traces. See *What Sentry must never see* | EU (`de` region) | Error monitoring. |
 | **Expo (EAS)** | Push notification tokens and delivery, via `exp.host`. Builds the mobile app | US | Push and mobile builds. |
 | **Google Maps Platform** | Address autocomplete and geocoding. Typed addresses and job coordinates | US / global | Address lookup. |
-| **Anthropic** | Diary text and walkthrough transcripts sent for classification and summary | US | AI features. **Free-text a worker wrote leaves the EU.** |
+| **Anthropic** | Diary text and other job records sent to write the Audit Pack summary | US | AI features. **Free-text a worker wrote leaves the EU.** |
 | **Google Gemini** | Same as Anthropic, on the paths that use it | US / global | AI features. |
 
 ### Not sub-processors, despite appearing in the code
@@ -84,7 +84,7 @@ Stated plainly because it is the part a customer's own DPIA will ask about:
 | What | To | Why |
 |---|---|---|
 | Worker names and email addresses | Resend (US) | Every email the product sends |
-| Diary text, walkthrough transcripts | Anthropic (US), Google (US) | Classification and summarisation |
+| Diary text, walkthrough transcripts | Anthropic (US), Google (US) | Summaries (Audit Pack, diary insights, walk & talk) |
 | Typed addresses, job coordinates | Google Maps (US) | Address autocomplete |
 | Push tokens | Expo (US) | Notification delivery |
 | Billing contact | Stripe (US) | Payments |

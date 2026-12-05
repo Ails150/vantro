@@ -235,7 +235,7 @@ function buildTemplatedNarrative(data: any): string {
       const ai: string[] = []
       if (blockers > 0) ai.push(`${blockers} blocker${blockers === 1 ? "" : "s"}`)
       if (issues > 0) ai.push(`${issues} issue${issues === 1 ? "" : "s"}`)
-      qaParts.push(`AI flagged ${ai.join(" and ")}`)
+      qaParts.push(`workers flagged ${ai.join(" and ")}`)
     }
   }
   if (photoCount > 0) qaParts.push(`${photoCount} photo${photoCount === 1 ? "" : "s"} captured as evidence`)
@@ -484,9 +484,7 @@ function renderReport(data: any, narrative: string, narrativeIsAI: boolean, inte
           ${alertChip}
         </div>
         ${d.entry_text ? `<div class="card-body">${escapeHtml(d.entry_text)}</div>` : ""}
-        ${d.ai_summary ? `<div class="ai-box"><div class="ai-label">AI summary</div>${escapeHtml(d.ai_summary)}</div>` : ""}
         ${renderVideoBlock(d.video_url, "Site video")}
-        ${d.video_ai_summary ? `<div class="ai-box"><div class="ai-label">AI video summary</div>${escapeHtml(d.video_ai_summary)}</div>` : ""}
         ${photos ? `<div class="thumbs">${photos}</div>` : ""}
         ${d.reply ? `<div class="reply"><strong>Reply:</strong> ${escapeHtml(d.reply)}</div>` : ""}
       </div>`
@@ -1118,7 +1116,7 @@ ${hasQa ? `<section class="page">
 <!-- PAGE 4: Site diary -->
 <section class="page">
   <h2>Site diary</h2>
-  <p class="muted">Daily updates from the team with photos, AI flags, and reply threads.</p>
+  <p class="muted">Daily updates from the team, with photos, the issue level each worker chose, and replies.</p>
   ${diaryCards}
 
   <h2>Variations register</h2>

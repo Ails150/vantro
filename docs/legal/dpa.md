@@ -131,10 +131,13 @@ remain liable to you for what they do.
 **What you should look at on that list before signing:**
 
 - The database, the application and the object storage are in the **EU**.
-- **Email, AI classification, address lookup, push notifications and billing
+- **Email, AI summaries, address lookup, push notifications and billing
   involve transfers to the United States.** In plain terms: your workers' names
   and email addresses go to a US email provider, and diary text and walkthrough
-  transcripts your workers wrote go to US AI providers. Section 6 covers the
+  transcripts your workers wrote go to US AI providers when Vantro writes a
+  summary of them: an Audit Pack summary, a diary insight for a manager, or a
+  walk & talk summary. Vantro does not use AI to sort or label diary entries;
+  the issue level on an entry is the one the worker chose. Section 6 covers the
   legal mechanism. Whether you are content with it is your decision as
   controller, and it is the part of this agreement most worth reading twice.
 
