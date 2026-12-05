@@ -3,7 +3,7 @@
 import * as React from "react"
 import { motion } from "framer-motion"
 import { LifeBuoy, Mail, MessageCircle } from "lucide-react"
-import { PLANS, PLAN_ORDER, formatPrice } from "@/lib/billing"
+import { PLANS, PLAN_ORDER, VAT_NOTE, formatPrice } from "@/lib/billing"
 import { toPlan, atLeast, historyDays, type Plan } from "@/lib/plan"
 import { hasHumanSupport, type SupportContacts } from "@/lib/support"
 import { formatIn } from "@/lib/format-time"
@@ -69,6 +69,15 @@ const INCLUDES: Record<Plan, string[]> = {
     "Subcontractor records",
   ],
 }
+
+/** Paid-only: there is no Free plan to point at, so Payroll lists what Free gave. */
+const PAID_ONLY_PAYROLL = [
+  "Geofenced sign in, so hours are verified",
+  "QR site and worker codes, and manual sign in",
+  "Payroll export, expenses and the scheduler",
+  "Receipt photos read by AI (200 a month)",
+  "Unlimited workers, history kept for good",
+]
 
 export default function BillingTab({
   company,
@@ -212,13 +221,13 @@ export default function BillingTab({
         }
       />
 
-      {paidOnly && <UsagePanel canBuy={plan === "suite"} />}
+      {paidOnly && <UsagePanel canBuy={plan === "suite"} canExport />}
 
       <div className="grid grid-cols-2 gap-6 border-t border-line pt-6 md:grid-cols-3">
         <Stat
           label="Plan"
           value={PLANS[plan].name}
-          hint={plan === "free" ? "No card on file" : `${formatPrice(PLANS[plan].price)}/month`}
+          hint={plan === "free" ? "No card on file" : `${formatPrice(PLANS[plan].price)}/month${paidOnly ? ` ${VAT_NOTE}` : ""}`}
         />
         <Stat
           label="Workers"
@@ -294,11 +303,11 @@ export default function BillingTab({
                 </div>
                 <p className="num mt-2 text-2xl text-ink">{formatPrice(tier.price)}</p>
                 <p className="mt-0.5 text-xs text-ink-muted">
-                  {tier.price === 0 ? "no card needed" : "per month"}
+                  {tier.price === 0 ? "no card needed" : paidOnly ? `per month ${VAT_NOTE}` : "per month"}
                 </p>
 
                 <ul className="mt-3 space-y-1.5">
-                  {INCLUDES[key].map((line) => (
+                  {(paidOnly && key === "payroll" ? PAID_ONLY_PAYROLL : INCLUDES[key]).map((line) => (
                     <li key={line} className="flex gap-2 text-xs text-ink-muted">
                       <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-ink-subtle" />
                       <span>{line}</span>

@@ -151,6 +151,8 @@ export async function POST(request: Request) {
           ai_audit_enabled: hasAiAudit,
           stripe_ai_audit_subscription_item_id: aiAuditItem?.id || null,
         }
+        // Resubscribed: the 30-day deletion clock stops (lib/access.ts).
+        if (status === 'active') updates.cancelled_at = null
         // The plan follows the price that is actually being paid for. This is
         // the only place an upgrade bought through Checkout takes effect: the
         // upgrade route no longer grants the plan before payment. Only a live
@@ -220,7 +222,7 @@ export async function POST(request: Request) {
       }
       case 'invoice.payment_succeeded': {
         const invoice = event.data.object as Stripe.Invoice
-        await service.from('companies').update({ subscription_status: 'active' }).eq('stripe_customer_id', invoice.customer as string)
+        await service.from('companies').update({ subscription_status: 'active', cancelled_at: null }).eq('stripe_customer_id', invoice.customer as string)
         break
       }
 

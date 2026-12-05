@@ -9,7 +9,7 @@ import * as React from 'react'
 type Line = { metric: string; label: string; used: string; limit: string; percent: number }
 type Usage = { lines: Line[]; resetsOn: string; addonsOn: boolean }
 
-export default function UsagePanel({ canBuy }: { canBuy: boolean }) {
+export default function UsagePanel({ canBuy, canExport }: { canBuy: boolean; canExport: boolean }) {
   const [usage, setUsage] = React.useState<Usage | null>(null)
   const [busy, setBusy] = React.useState<string | null>(null)
   const [error, setError] = React.useState<string | null>(null)
@@ -51,6 +51,13 @@ export default function UsagePanel({ canBuy }: { canBuy: boolean }) {
         </div>
       )}
       {error && <p className="mt-2 text-sm text-red-600" role="alert">{error}</p>}
+      {canExport && (
+        <div className="mt-6">
+          <h3 className="text-sm font-semibold text-ink">Your records</h3>
+          <p className="mt-1 text-sm text-ink-muted">One file with your timesheets, payroll weeks and exports, expenses, leave, workers, jobs, diary, QA, defects, variations and incidents. It opens in Excel.</p>
+          <a href="/api/admin/company-export" className="mt-2 inline-block rounded-lg border border-line px-3 py-2 text-sm font-semibold" download>Download all records</a>
+        </div>
+      )}
     </section>
   )
 }

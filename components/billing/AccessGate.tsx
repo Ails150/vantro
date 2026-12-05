@@ -10,7 +10,7 @@
 // Every message ends in something the reader can do. None says "contact us".
 
 import { useState } from 'react'
-import { PLANS, formatPrice, type PaidPlan } from '@/lib/billing'
+import { PLANS, VAT_NOTE, formatPrice, type PaidPlan } from '@/lib/billing'
 import type { Access } from '@/lib/access'
 
 type Props = {
@@ -63,7 +63,7 @@ export default function AccessGate({ access, isOwner, companyName, deleteOn }: P
     >
       <div className="font-semibold text-lg text-gray-900">{PLANS[key].name}</div>
       <div className="text-2xl font-bold text-gray-900 mt-1">
-        {formatPrice(PLANS[key].price)}<span className="text-sm font-normal text-gray-500">/month</span>
+        {formatPrice(PLANS[key].price)}<span className="text-sm font-normal text-gray-500">/month {VAT_NOTE}</span>
       </div>
       <div className="text-sm text-gray-500 mt-2">{PLANS[key].blurb}</div>
       <div className="text-xs text-teal-600 font-semibold mt-3">{busy === key ? 'Opening payment…' : 'Choose ' + PLANS[key].name + ' →'}</div>
@@ -114,10 +114,11 @@ export default function AccessGate({ access, isOwner, companyName, deleteOn }: P
               {busy === 'card' ? 'Opening…' : 'Update card'}
             </button>
           ) : (
-            <div className="flex gap-2 shrink-0">
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <a href="/api/admin/company-export" download className="rounded-lg border border-gray-900 text-gray-900 text-sm font-semibold px-4 py-2">Download all records</a>
               {(['payroll', 'suite'] as PaidPlan[]).map(key => (
                 <button key={key} onClick={() => subscribe(key)} disabled={busy !== null} className="rounded-lg bg-gray-900 text-white text-sm font-semibold px-4 py-2 disabled:opacity-50">
-                  {busy === key ? 'Opening…' : `Resubscribe: ${PLANS[key].name} ${formatPrice(PLANS[key].price)}/mo`}
+                  {busy === key ? 'Opening…' : `Resubscribe: ${PLANS[key].name} ${formatPrice(PLANS[key].price)}/mo ${VAT_NOTE}`}
                 </button>
               ))}
             </div>

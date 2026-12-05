@@ -19,6 +19,10 @@
       "schedule": "*/15 * * * *"
     },
     {
+      "path": "/api/cron/cancelled-retention",
+      "schedule": "30 6 * * *"
+    },
+    {
       "path": "/api/cron/usage-notices",
       "schedule": "0 7 * * *"
     },

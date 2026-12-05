@@ -1,6 +1,8 @@
 import { test, expect } from "@playwright/test"
 import { createHmac } from "crypto"
-import { accessFor, canWrite, deletionDate, writeAlwaysAllowed } from "../../lib/access"
+import { accessFor, canWrite, deletionDate, writeAlwaysAllowed, CANCELLED_RETENTION_DAYS, CANCELLED_REMINDER_DAYS } from "../../lib/access"
+import { deletionReminderEmail, subscriptionEndedEmail, usageNoticeEmail } from "../../lib/billing-email"
+import { zip, toCsv, crc32 } from "../../lib/zip"
 import { fieldTokenCompany, gateApplies } from "../../lib/billing-gate"
 import { check, PLAN_LIMITS, periodFor, resetsOn, bannerText } from "../../lib/usage"
 
@@ -28,10 +30,12 @@ test.describe("access", () => {
     expect(canWrite("cancelled")).toBe(false)
     expect(canWrite("needs_subscription")).toBe(false)
   })
-  test("no deletion date until a retention period is chosen", () => {
-    expect(deletionDate(co({ subscription_status: "cancelled", cancelled_at: "2026-12-01T00:00:00Z" }))).toBeNull()
-    const d = deletionDate(co({ subscription_status: "cancelled", cancelled_at: "2026-12-01T00:00:00Z" }), 30)
+  test("cancelled data is deleted 30 days after the subscription ends", () => {
+    expect(CANCELLED_RETENTION_DAYS).toBe(30)
+    expect([...CANCELLED_REMINDER_DAYS]).toEqual([23, 29])
+    const d = deletionDate(co({ subscription_status: "cancelled", cancelled_at: "2026-12-01T00:00:00Z" }))
     expect(d?.toISOString().slice(0, 10)).toBe("2026-12-31")
+    expect(deletionDate(co({ subscription_status: "cancelled", cancelled_at: null }))).toBeNull()
   })
   test("a locked company can still pay, export, sign in and erase", () => {
     for (const p of ["/api/billing/upgrade", "/api/billing/portal", "/api/admin/team/export", "/api/installer/auth", "/api/account/delete"]) {
@@ -121,5 +125,39 @@ test.describe("fair use", () => {
     expect(bannerText([line(79)], NOW)).toBeNull()
     expect(bannerText([line(80)], NOW)?.level).toBe("warn")
     expect(bannerText([line(100)], NOW)?.level).toBe("full")
+  })
+})
+
+test.describe("cancellation emails", () => {
+  const del = new Date("2026-12-31T00:00:00Z")
+  test("every one says to export, names timesheets and payroll, and never says contact us", () => {
+    for (const m of [subscriptionEndedEmail("Acme Ltd", del), deletionReminderEmail("Acme Ltd", del, 7), deletionReminderEmail("Acme Ltd", del, 1)]) {
+      expect(m.html).toContain("Download all records")
+      expect(m.html).toContain("timesheets")
+      expect(m.html).toContain("payroll")
+      expect(m.html).toContain("31 December 2026")
+      expect(m.html.toLowerCase()).not.toContain("contact")
+    }
+    expect(deletionReminderEmail("Acme Ltd", del, 1).subject).toMatch(/^Tomorrow/)
+    expect(deletionReminderEmail("Acme Ltd", del, 7).subject).toMatch(/^In 7 days/)
+  })
+  test("usage email keeps AI in capitals and reads as a sentence", () => {
+    const m = usageNoticeEmail("Acme Ltd", { label: "AI receipt reading", usedText: "410 receipts", limitText: "500 receipts", metric: "receipt_scans" }, 80, del, false)
+    expect(m.html).toContain("410 receipts of its 500 receipts AI receipt reading allowance this month")
+  })
+})
+
+test.describe("records zip", () => {
+  test("a valid stored zip that round-trips", () => {
+    const buf = zip([{ name: "a.csv", data: "x,y\n1,2\n" }, { name: "README.txt", data: "hello" }])
+    expect(buf.readUInt32LE(0)).toBe(0x04034b50)
+    expect(buf.readUInt32LE(buf.length - 22)).toBe(0x06054b50)
+    expect(buf.readUInt16LE(buf.length - 12)).toBe(2)
+    expect(crc32(Buffer.from("hello"))).toBe(0x3610a686)
+  })
+  test("CSV cells cannot run as spreadsheet formulas", () => {
+    const csv = toCsv([{ note: "=HYPERLINK(1)", n: 1, o: { a: 1 } }])
+    expect(csv).toContain("'=HYPERLINK(1)")
+    expect(csv).toContain('"{""a"":1}"')
   })
 })

@@ -1,4 +1,5 @@
 ﻿"use client"
+import { pilotOnEverywhere } from "@/lib/pilot"
 import { useState } from "react"
 import { createClient } from "@/lib/supabase/client"
 import Link from "next/link"
@@ -86,7 +87,7 @@ export default function LoginPage() {
             </>
           )}
         </div>
-        <p className="text-center text-sm text-[#4d6478] mt-6">Do not have an account?{" "}<Link href="/signup" className="text-[#00d4a0] hover:text-[#00a87e] transition-colors">Start free trial</Link></p>
+        <p className="text-center text-sm text-[#4d6478] mt-6">Do not have an account?{" "}<Link href="/signup" className="text-[#00d4a0] hover:text-[#00a87e] transition-colors">{pilotOnEverywhere("paidOnlyBilling") ? "Sign up" : "Start free trial"}</Link></p>
       </div>
     </div>
   )

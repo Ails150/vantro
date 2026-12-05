@@ -31,7 +31,13 @@ function rest(path: string): Promise<any> | null {
   return fetch(`${url}/rest/v1/${path}`, {
     headers: { apikey: key, Authorization: `Bearer ${key}` },
     cache: "no-store",
-  }).then(r => (r.ok ? r.json() : null))
+  }).then(async r => {
+    if (r.ok) return r.json()
+    // Failing open is deliberate; failing open without a word is how a broken
+    // lookup went unnoticed until a browser test (Dec 2026).
+    console.error(`[billing-gate] lookup ${r.status}: ${(await r.text()).slice(0, 200)}`)
+    return null
+  })
 }
 
 const COMPANY_COLS = "id,slug,subscription_status,stripe_subscription_id"
@@ -40,7 +46,7 @@ async function companyForAuthUser(authUserId: string): Promise<Cached | null> {
   const hit = byAuthUser.get(authUserId)
   if (hit && Date.now() - hit.at < TTL_MS) return hit
   const rows = await rest(
-    `users?select=role,company_id,companies(${COMPANY_COLS})&auth_user_id=eq.${encodeURIComponent(authUserId)}&order=created_at.asc&limit=1`,
+    `users?select=role,company_id,companies!users_company_id_fkey(${COMPANY_COLS})&auth_user_id=eq.${encodeURIComponent(authUserId)}&order=created_at.asc&limit=1`,
   )
   if (!Array.isArray(rows)) return null
   const u = rows[0]

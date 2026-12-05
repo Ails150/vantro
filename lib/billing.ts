@@ -49,6 +49,12 @@ export function formatPrice(price: number): string {
   return Number.isInteger(price) ? `£${price}` : `£${price.toFixed(2)}`
 }
 
+/**
+ * Prices are before VAT; VAT is added at checkout (decided 5 Dec 2026). Every
+ * place a price is shown under the paid-only model says so.
+ */
+export const VAT_NOTE = "+ VAT"
+
 /** The plan a Stripe price id sells, or null if it is not one of ours. */
 export function planForPriceId(priceId: string | null | undefined): PaidPlan | null {
   if (!priceId) return null

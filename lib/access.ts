@@ -40,14 +40,15 @@ export type CompanyBilling = {
 }
 
 /**
- * How long a cancelled company's data is kept before it is deleted.
- *
- * NOT YET DECIDED by the owner (30 days, 90 days or 1 year). While it is null
- * nothing is ever scheduled for deletion and no deletion emails are sent; the
- * company simply stays read-only. Audit packs and evidence records keep their
- * own retention rule regardless (lib/retention-policy.ts).
+ * How long a cancelled company's data is kept before it is deleted: 30 days,
+ * decided by the owner on 5 Dec 2026. Admins are emailed when it ends, on day
+ * 23 and on day 29 (app/api/cron/cancelled-retention). Audit packs and evidence
+ * records keep their own retention rule regardless (lib/retention-policy.ts).
  */
-export const CANCELLED_RETENTION_DAYS: number | null = null
+export const CANCELLED_RETENTION_DAYS: number | null = 30
+
+/** The days after cancellation on which admins are reminded. */
+export const CANCELLED_REMINDER_DAYS = [23, 29] as const
 
 export function accessFor(company: CompanyBilling | null | undefined): Access {
   if (!company || !pilotOn("paidOnlyBilling", company)) return "legacy"

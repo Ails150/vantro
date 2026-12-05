@@ -59,15 +59,37 @@ export function paymentFailedEmail(companyName: string, amount: string | null) {
   return { subject, html }
 }
 
+const EXPORT_LINE = `Before then, download your records: in Vantro go to Settings &gt; Billing and choose <strong>Download all records</strong>. You get one file with your timesheets, payroll weeks and payroll exports, expenses, leave, workers, jobs, site diary, QA checks, defects, variations and incidents. Audit Packs are downloaded from each job's Audit tab, and are kept under their own rule.`
+
+function longDate(d: Date) {
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })
+}
+
 export function subscriptionEndedEmail(companyName: string, deleteOn: Date | null) {
   const subject = `Your Vantro subscription has ended`
-  const when = deleteOn ? deleteOn.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : null
   const html = frame(
     "Your subscription has ended",
     `<p style="line-height:1.6">The Vantro subscription for <strong>${esc(companyName)}</strong> has ended, so Vantro is now read-only for your company. Your team cannot record new shifts, diary entries or checks.</p>
-     <p style="line-height:1.6">Every record is kept, and you can open and download all of it from Vantro.${when ? ` Unless you resubscribe, it will be deleted on <strong>${esc(when)}</strong>; we will email you before that happens.` : ""}</p>
-     <p style="line-height:1.6">To carry on, resubscribe in Vantro. Everything comes back exactly as it was.</p>`,
-    { label: "Resubscribe", url: `${APP_URL}/admin?tab=billing` },
+     <p style="line-height:1.6">Every record is kept for now and can be opened and downloaded.${deleteOn ? ` Unless you resubscribe, your records will be deleted on <strong>${esc(longDate(deleteOn))}</strong>. We will remind you a week before and the day before.` : ""}</p>
+     <p style="line-height:1.6">${EXPORT_LINE}</p>
+     <p style="line-height:1.6">To carry on instead, resubscribe in Vantro. Everything comes back exactly as it was.</p>`,
+    { label: "Download all records", url: `${APP_URL}/admin?tab=billing` },
+  )
+  return { subject, html }
+}
+
+/** Day 23 and day 29 after cancelling. */
+export function deletionReminderEmail(companyName: string, deleteOn: Date, daysLeft: number) {
+  const when = longDate(deleteOn)
+  const subject = daysLeft <= 1
+    ? `Tomorrow: ${companyName}'s Vantro records will be deleted`
+    : `In ${daysLeft} days: ${companyName}'s Vantro records will be deleted`
+  const html = frame(
+    daysLeft <= 1 ? "Your records will be deleted tomorrow" : `Your records will be deleted in ${daysLeft} days`,
+    `<p style="line-height:1.6">The Vantro subscription for <strong>${esc(companyName)}</strong> has ended. On <strong>${esc(when)}</strong> your records will be deleted for good, and they cannot be got back after that.</p>
+     <p style="line-height:1.6">${EXPORT_LINE}</p>
+     <p style="line-height:1.6">If you resubscribe before then, nothing is deleted and everything carries on as it was.</p>`,
+    { label: "Download all records", url: `${APP_URL}/admin?tab=billing` },
   )
   return { subject, html }
 }
@@ -86,7 +108,7 @@ export function usageNoticeEmail(
   resets: Date,
   addons: boolean,
 ) {
-  const what = line.label.toLowerCase()
+  const what = line.label
   const reset = resets.toLocaleDateString("en-GB", { day: "numeric", month: "long" })
   const isStorage = line.metric === "storage_bytes"
   const subject = level === 100
@@ -96,8 +118,8 @@ export function usageNoticeEmail(
     ? "New photos and files wait on the phone until there is room."
     : `It resets on ${reset}.`
   const body = level === 100
-    ? `<p style="line-height:1.6"><strong>${esc(companyName)}</strong> has used its ${esc(line.limitText)} of ${esc(what)}${isStorage ? "" : " for this month"}. Everything already recorded is kept and nothing is lost. ${esc(next)}</p>`
-    : `<p style="line-height:1.6"><strong>${esc(companyName)}</strong> has used ${esc(line.usedText)} of its ${esc(line.limitText)} of ${esc(what)}${isStorage ? "" : " this month"}. ${esc(next)}</p>`
+    ? `<p style="line-height:1.6"><strong>${esc(companyName)}</strong> has used all of its ${esc(what)} allowance${isStorage ? "" : " for this month"} (${esc(line.limitText)}). Everything already recorded is kept and nothing is lost. ${esc(next)}</p>`
+    : `<p style="line-height:1.6"><strong>${esc(companyName)}</strong> has used ${esc(line.usedText)} of its ${esc(line.limitText)} ${esc(what)} allowance${isStorage ? "" : " this month"}. ${esc(next)}</p>`
   const html = frame(
     level === 100 ? `You have used this month's ${what}` : `You have used 80% of your ${what}`,
     body + (addons ? `<p style="line-height:1.6">You can add more from Billing in Vantro.</p>` : ""),

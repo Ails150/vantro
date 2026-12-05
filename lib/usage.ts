@@ -260,15 +260,15 @@ export function bannerText(lines: UsageLine[], now = new Date()): { level: "warn
   const near = lines.filter(l => l.percent >= 80 && l.percent < 100)
   const reset = resetsOn(now).toLocaleDateString("en-GB", { day: "numeric", month: "long" })
   if (full.length) {
-    const what = full.map(l => l.label.toLowerCase()).join(" and ")
+    const what = full.map(l => `${l.label} (${l.limitText})`).join(" and ")
     return {
       level: "full",
-      text: `Your company has used this month's ${what}. Everything already recorded is kept. ${full.some(l => l.metric === "storage_bytes") ? "New photos wait until there is room." : `It resets on ${reset}.`}${addonsOn() ? " You can add more under Settings > Billing." : ""}`,
+      text: `Your company has used all of this month's ${what}. Everything already recorded is kept. ${full.some(l => l.metric === "storage_bytes") ? "New photos wait until there is room." : `It resets on ${reset}.`}${addonsOn() ? " You can add more under Settings > Billing." : ""}`,
     }
   }
   if (near.length) {
     const l = near[0]
-    return { level: "warn", text: `You have used ${l.usedText} of ${l.limitText} of ${l.label.toLowerCase()}${l.metric === "storage_bytes" ? "" : " this month"}. ${l.metric === "storage_bytes" ? "" : `It resets on ${reset}.`}`.trim() }
+    return { level: "warn", text: `${l.label}: ${l.usedText} used of ${l.limitText}${l.metric === "storage_bytes" ? "" : ` this month. It resets on ${reset}`}.` }
   }
   return null
 }

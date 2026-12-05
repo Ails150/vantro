@@ -1,0 +1,149 @@
+// app/api/cron/cancelled-retention/route.ts
+//
+// Daily. For companies whose paid-only subscription has ended (lib/access.ts):
+//   day 23 and day 29 after cancelled_at  -> remind the admins, once each
+//   day 30 onwards                         -> delete the company's records
+//
+// Owner's decision, 5 Dec 2026: cancelled data is kept for 30 days, then
+// deleted. Only paidOnlyBilling pilot companies have a cancelled_at, so for
+// everyone else this does nothing. Resubscribing clears cancelled_at (webhook)
+// and stops the clock.
+//
+// WHAT IS KEPT. Audit packs and evidence records keep their existing rule, the
+// one /api/cron/retention-purge already follows: audit_packs, evidence_hashes
+// and the archived pack copies under audit-archive/ are never touched here. A
+// pack given to a client must stay verifiable for as long as they hold it.
+// The company row and its logins stay too, so an admin can still sign in,
+// download those packs, or resubscribe.
+//
+// WHAT GOES. Every record table below, all rows regardless of age, and the
+// photos, receipts, videos and documents those rows point at. Children first.
+// One table failing does not stop the rest; a partial run is recorded as one,
+// and tomorrow's run tries again.
+//
+// ?dryRun=1 reports what would go and sends nothing.
+
+import { NextResponse } from "next/server"
+import { createServiceClient } from "@/lib/supabase/server"
+import { authoriseCron } from "@/lib/cron-auth"
+import { CANCELLED_REMINDER_DAYS, CANCELLED_RETENTION_DAYS, deletionDate } from "@/lib/access"
+import { meteredFor } from "@/lib/usage"
+import { collectCompanyKeys, purgeKeys } from "@/lib/r2-purge"
+import { deletionReminderEmail, sendBillingEmail } from "@/lib/billing-email"
+
+export const runtime = "nodejs"
+export const dynamic = "force-dynamic"
+export const maxDuration = 300
+
+const DAY = 86_400_000
+
+/** Deleted on day 30, in this order. Never audit_packs or evidence_hashes. */
+const CANCELLED_PURGE_TABLES = [
+  "location_logs",
+  "walkthrough_clips",
+  "walkthroughs",
+  "qa_approvals",
+  "qa_submissions",
+  "checklist_run_items",
+  "diary_entries",
+  "defects",
+  "incidents",
+  "variations",
+  "toolbox_talk_signatures",
+  "toolbox_talks",
+  "rams_signatures",
+  "rams_documents",
+  "alerts",
+  "notification_log",
+  "expenses",
+  "time_off_entries",
+  "leave_allowances",
+  "pay_bonuses",
+  "signins",
+  "payroll_exports",
+  "payroll_runs",
+  "audit_log",
+] as const
+
+/** Records each reminder once per cancellation, in the usage ledger. */
+async function claimOnce(service: any, companyId: string, key: string): Promise<boolean> {
+  const { data } = await service.rpc("add_company_usage", { p_company_id: companyId, p_period: "total", p_metric: key, p_delta: 1 })
+  return Number(data) === 1
+}
+
+export async function GET(request: Request) {
+  if (!authoriseCron(request).ok) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (CANCELLED_RETENTION_DAYS == null) return NextResponse.json({ ok: true, skipped: "no retention period set" })
+  const dryRun = new URL(request.url).searchParams.get("dryRun") === "1"
+
+  const service = await createServiceClient()
+  const now = new Date()
+  const { data: companies, error } = await service
+    .from("companies")
+    .select("id, slug, name, plan, subscription_status, cancelled_at")
+    .not("cancelled_at", "is", null)
+    .in("subscription_status", ["cancelled", "canceled", "unpaid"])
+  if (error) {
+    console.error("[cancelled-retention] could not list companies:", error.message)
+    return NextResponse.json({ error: "Could not list companies" }, { status: 500 })
+  }
+
+  const report: any[] = []
+  for (const c of (companies || []).filter(meteredFor)) {
+    const deleteOn = deletionDate(c)!
+    const day = Math.floor((now.getTime() - new Date(c.cancelled_at).getTime()) / DAY)
+    const stamp = String(c.cancelled_at).slice(0, 10)
+
+    if (day < CANCELLED_RETENTION_DAYS) {
+      // Only the latest reminder that is due, so a missed run never sends two at once.
+      const due = [...CANCELLED_REMINDER_DAYS].filter(d => day >= d).pop()
+      if (due != null) {
+        const key = `cancel:${stamp}:d${due}`
+        const daysLeft = Math.max(1, Math.ceil((deleteOn.getTime() - now.getTime()) / DAY))
+        if (dryRun) report.push({ company: c.name, day, wouldRemind: due })
+        else if (await claimOnce(service, c.id, key)) {
+          const r = await sendBillingEmail(service, c.id, deletionReminderEmail(c.name, deleteOn, daysLeft))
+          report.push({ company: c.name, day, reminded: due, sent: r.ok })
+        }
+      }
+      continue
+    }
+
+    // Day 30 or later: delete. Files first, while the rows that name them exist.
+    const deleted: Record<string, number> = {}
+    const failures: string[] = []
+    let files = { deleted: 0, failed: 0 }
+    const keys = (await collectCompanyKeys(service, c.id)).filter(k => !k.startsWith("audit-archive/"))
+    if (dryRun) {
+      for (const table of CANCELLED_PURGE_TABLES) {
+        const { count } = await service.from(table).select("*", { count: "exact", head: true }).eq("company_id", c.id)
+        if (count) deleted[table] = count
+      }
+      report.push({ company: c.name, day, wouldDelete: deleted, wouldDeleteFiles: keys.length })
+      continue
+    }
+    if (keys.length) {
+      const r = await purgeKeys(keys)
+      files = { deleted: r.deleted, failed: r.failed.length }
+    }
+    let total = 0
+    for (const table of CANCELLED_PURGE_TABLES) {
+      const { count, error: delErr } = await service.from(table).delete({ count: "exact" }).eq("company_id", c.id)
+      if (delErr) { console.error(`[cancelled-retention] ${c.id}/${table}: ${delErr.message}`); failures.push(table); continue }
+      if (count) { deleted[table] = count; total += count }
+    }
+    if (total > 0 || files.deleted > 0) {
+      const { error: logErr } = await service.from("retention_purges").insert({
+        company_id: c.id,
+        retention_days: CANCELLED_RETENTION_DAYS,
+        cutoff: now.toISOString(),
+        deleted: { ...deleted, _files: files, _reason: "subscription ended", ...(failures.length ? { _failed: failures } : {}) },
+        total_deleted: total,
+      })
+      if (logErr) console.error(`[cancelled-retention] could not log purge for ${c.id}:`, logErr.message)
+    }
+    console.log(`[cancelled-retention] company=${c.id} day=${day} rows=${total} files=${files.deleted}${failures.length ? ` failed=${failures.join(",")}` : ""}`)
+    report.push({ company: c.name, day, deleted, files, failures: failures.length ? failures : undefined })
+  }
+  return NextResponse.json({ ok: true, dryRun, report })
+}
