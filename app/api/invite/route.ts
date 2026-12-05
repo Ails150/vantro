@@ -102,10 +102,9 @@ export async function POST(request: Request) {
 
           <div style="margin-top:32px;padding-top:24px;border-top:1px solid #DCE5E0">
             <p style="color:#0A1A14;font-weight:700;margin-bottom:8px">Before you roll out to your team</p>
-            <p style="color:#4A6158;line-height:1.6;margin-bottom:12px">Send the Installer How-To Guide to every installer before they start. Use the GDPR Quick-Reference as your script when briefing them. All docs are inside Vantro at <strong style="color:#0A1A14">gear icon then Compliance</strong>:</p>
+            <p style="color:#4A6158;line-height:1.6;margin-bottom:12px">Send the Installer How-To Guide to every installer before they start. All docs are inside Vantro at <strong style="color:#0A1A14">gear icon then Compliance</strong>:</p>
             <p style="line-height:2;margin-bottom:0">
               <a href="https://app.getvantro.com/legal/Vantro_Installer_HowTo_Guide.pdf" style="color:#0F6E56;text-decoration:none;font-weight:600">Installer How-To Guide</a><br>
-              <a href="https://app.getvantro.com/legal/Vantro_GDPR_QuickRef_for_Andy.pdf" style="color:#0F6E56;text-decoration:none;font-weight:600">GDPR Quick-Reference (for office managers)</a><br>
               <a href="https://app.getvantro.com/legal/Vantro_Privacy_Policy.pdf" style="color:#0F6E56;text-decoration:none;font-weight:600">Privacy Policy</a><br>
               <a href="https://app.getvantro.com/legal/Vantro_Data_Processing_Agreement.pdf" style="color:#0F6E56;text-decoration:none;font-weight:600">Data Processing Agreement</a>
             </p>

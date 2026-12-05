@@ -1,5 +1,11 @@
 import Link from "next/link"
-import { TERMS_VERSION } from "@/lib/legal"
+import { TERMS_DATE, TERMS_VERSION } from "@/lib/legal"
+import { pilotOnEverywhere } from "@/lib/pilot"
+
+// Terms 1.1 (paid plans only, + VAT, 30-day deletion) are shown exactly when
+// paid-only billing is switched on for everyone, and never before. Owner's
+// decision, 5 Dec 2026: live only with paid-only, after VAT registration.
+const PAID_ONLY = pilotOnEverywhere("paidOnlyBilling")
 
 /**
  * The Terms of Service, published.
@@ -42,7 +48,7 @@ export default function TermsPage() {
     <div className="max-w-3xl mx-auto px-6 py-12">
       <h1 className="text-2xl font-bold mb-2">Vantro Terms of Service</h1>
       <p className="text-sm text-gray-500 mb-8">
-        Version {TERMS_VERSION} · 16 September 2026
+        Version {TERMS_VERSION} · {TERMS_DATE}
       </p>
 
       <div className="prose prose-gray max-w-none text-sm leading-relaxed text-gray-800">
@@ -75,6 +81,67 @@ export default function TermsPage() {
           </p>
         </Section>
 
+        {PAID_ONLY ? (
+          <>
+        <Section n={2} title="The plans, and what each costs">
+          <table className="w-full text-sm my-3 border border-gray-200 rounded-lg overflow-hidden">
+            <thead className="bg-gray-50">
+              <tr>
+                <th className="text-left p-2 font-semibold">Plan</th>
+                <th className="text-left p-2 font-semibold">Price</th>
+                <th className="text-left p-2 font-semibold">Billed</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="border-t border-gray-200"><td className="p-2">Payroll</td><td className="p-2">£39.99 + VAT per month</td><td className="p-2">Monthly, in advance</td></tr>
+              <tr className="border-t border-gray-200"><td className="p-2">Suite</td><td className="p-2">£99 + VAT per month</td><td className="p-2">Monthly, in advance</td></tr>
+            </tbody>
+          </table>
+          <p>
+            VAT is added at the UK rate when you pay (now 20%), so Payroll is £47.99 and Suite
+            £118.80 a month including VAT. The price is per company, and every plan includes
+            unlimited workers.
+          </p>
+          <p>
+            <strong>There is no free plan and no free trial.</strong> You pay the first month by card
+            when you sign up.
+          </p>
+          <p>
+            <strong>Fair use.</strong> Suite includes 600 minutes of video a month (clips up to 3
+            minutes), 500 receipts read by AI and 50 AI Audit Pack summaries a month, and 100 GB of
+            storage. Payroll includes receipt photos and 200 receipts read by AI a month. Reaching a
+            limit never loses anything already recorded; new items of that kind wait for the 1st of
+            the month or for room.
+          </p>
+        </Section>
+
+        <Section n={3} title="Cancelling">
+          <p>
+            <strong>Monthly rolling. Cancel any time. No notice period, no minimum term.</strong>{" "}
+            Your plan runs to the end of the period you have paid for; we do not refund part-months.
+          </p>
+          <p>
+            Then Vantro becomes read-only: nothing new can be recorded, but everything can be opened
+            and downloaded.
+          </p>
+          <p>
+            <strong>30 days after your subscription ends, your records are deleted.</strong> Before
+            then, use <strong>Download all records</strong> on the Billing tab: one file with every
+            record and every photo, receipt, document and video. We email your admins when the
+            subscription ends, 7 days before deletion and the day before. If you resubscribe in time,
+            nothing is deleted.
+          </p>
+          <p>
+            Kept after 30 days: Audit Packs you have already issued, with the records that prove they
+            have not been altered, and the jobs they were made for, so anyone you gave a pack to can
+            still open and check it. Your admins&rsquo; logins are also kept, so you can still sign
+            in. Workers&rsquo; names and contact details are removed.
+          </p>
+        </Section>
+
+          </>
+        ) : (
+          <>
         <Section n={2} title="The plans, and what each costs">
           <table className="w-full text-sm my-3 border border-gray-200 rounded-lg overflow-hidden">
             <thead className="bg-gray-50">
@@ -122,6 +189,9 @@ export default function TermsPage() {
             If you want it deleted, ask us; section 8 covers that.
           </p>
         </Section>
+
+          </>
+        )}
 
         <Section n={4} title="Changing the price">
           <p>
@@ -182,11 +252,16 @@ export default function TermsPage() {
             use them to train AI models for anyone else&rsquo;s benefit.
           </p>
           <p>
-            Some features send text to AI services to classify or summarise it — diary entries and
-            walkthrough transcripts. Those services are contractually bound not to train on it. The
+            Some features send text to AI services to summarise it: diary entries and other job
+            records for the Audit Pack summary and diary insights, and walkthrough transcripts for
+            walk &amp; talk summaries. Those services are contractually bound not to train on it. The
             full list of the services we use, and where each one is, is published with the DPA.
           </p>
-          <p>You can export at any time from within the product.</p>
+          <p>
+            {PAID_ONLY
+              ? "You can download everything at any time from the Billing tab."
+              : "You can export at any time from within the product."}
+          </p>
         </Section>
 
         <Section n={8} title="Deleting your company">

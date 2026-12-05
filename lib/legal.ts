@@ -11,8 +11,19 @@
 // Bump a version here when the published document changes materially, and the
 // product will show the gap to admins whose acceptance predates it.
 
-/** The Terms of Service the signup checkbox accepts. */
-export const TERMS_VERSION = "1.0"
+import { pilotOnEverywhere } from "@/lib/pilot"
+
+/**
+ * The Terms of Service the signup checkbox accepts.
+ *
+ * 1.1 (approved 5 Dec 2026): no free plan or trial, prices + VAT, fair use,
+ * read-only then deletion 30 days after cancelling. In force only when
+ * paid-only billing is switched on for everyone (NEXT_PUBLIC_VANTRO_PAID_ONLY),
+ * so the page, the version recorded at signup and the billing rules always
+ * agree. Until then 1.0 stays current.
+ */
+export const TERMS_VERSION = pilotOnEverywhere("paidOnlyBilling") ? "1.1" : "1.0"
+export const TERMS_DATE = TERMS_VERSION === "1.1" ? "5 December 2026" : "16 September 2026"
 
 /** The Data Processing Agreement the signup checkbox accepts. */
 export const DPA_VERSION = "1.0"

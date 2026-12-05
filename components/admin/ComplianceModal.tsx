@@ -24,7 +24,6 @@ const DOCS = [
   { file: "Vantro_Data_Processing_Agreement.pdf", title: "Data Processing Agreement", desc: "DPA naming you as Controller and Vantro as Processor." },
   { file: "Vantro_GPS_Tracking_Explainer.pdf", title: "GPS Tracking Explainer", desc: "For installers. Plain English on how tracking works." },
   { file: "Vantro_Installer_HowTo_Guide.pdf", title: "Installer How-To Guide", desc: "One-page practical walkthrough." },
-  { file: "Vantro_GDPR_QuickRef_for_Andy.pdf", title: "GDPR Quick-Reference", desc: "Talking points for managers briefing the team." },
 ]
 
 const SUB_PROCESSORS: Array<[string, string, string]> = [

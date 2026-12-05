@@ -1,3 +1,4 @@
+<!-- Version 1.1, approved 5 Dec 2026. Live only with paid-only billing, after VAT registration is confirmed. -->
 # Vantro Terms of Service — DRAFT
 
 > **DRAFT — NOT REVIEWED BY A SOLICITOR. DO NOT PUBLISH.**
@@ -30,36 +31,41 @@ part of these terms most likely to matter to you.
 
 | Plan | Price | Billed |
 |---|---|---|
-| Free | £0 | Never |
-| Payroll | £39.99 per month | Monthly, in advance |
-| Suite | £99 per month | Monthly, in advance |
+| Payroll | £39.99 + VAT per month | Monthly, in advance |
+| Suite | £99 + VAT per month | Monthly, in advance |
 
-Prices exclude VAT, which is added at the prevailing UK rate.
+VAT is added at the UK rate when you pay (now 20%), so Payroll is £47.99 and
+Suite £118.80 a month including VAT. The price is per company, and every plan
+includes unlimited workers.
 
-The price is per company, not per worker. Adding installers does not change what
-you pay.
+**There is no free plan and no free trial.** You pay the first month by card
+when you sign up.
 
-**Free is free indefinitely**, not a trial. It is limited: shift records on Free
-are kept for **5 days** and then removed. If you need the history, you need a
-paid plan — and you need it *before* the five days run out, because we cannot
-recover what has already been deleted.
-
-Paid plans include a **30-day trial**. A card is required to start it, nothing
-is charged during it, and if you cancel before it ends you are not charged at
-all.
+**Fair use.** Suite includes 600 minutes of video a month (clips up to 3
+minutes), 500 receipts read by AI and 50 AI Audit Pack summaries a month, and
+100 GB of storage. Payroll includes receipt photos and 200 receipts read by AI a
+month. Reaching a limit never loses anything already recorded; new items of that
+kind wait for the 1st of the month or for room.
 
 ## 3. Cancelling
 
-**Monthly rolling. Cancel any time. No notice period. No minimum term.**
+**Monthly rolling. Cancel any time. No notice period, no minimum term.** Your
+plan runs to the end of the period you have paid for; we do not refund
+part-months.
 
-Cancel from the Billing tab. Your plan continues to the end of the period you
-have already paid for, and then stops. We do not refund part-months, because
-there are none to refund — you have had the month.
+Then Vantro becomes read-only: nothing new can be recorded, but everything can
+be opened and downloaded.
 
-We do not delete your data when you cancel. The company drops to Free, which
-means the Free limits then apply, including the 5-day shift retention. **If you
-want your data before that happens, export it before you cancel.** If you want
-it deleted, ask us; section 8 covers that.
+**30 days after your subscription ends, your records are deleted.** Before then,
+use **Download all records** on the Billing tab: one file with every record and
+every photo, receipt, document and video. We email your admins when the
+subscription ends, 7 days before deletion and the day before. If you resubscribe
+in time, nothing is deleted.
+
+Kept after 30 days: Audit Packs you have already issued, with the records that
+prove they have not been altered, and the jobs they were made for, so anyone you
+gave a pack to can still open and check it. Your admins' logins are also kept,
+so you can still sign in. Workers' names and contact details are removed.
 
 ## 4. Changing the price
 
@@ -117,7 +123,7 @@ other job records for the Audit Pack summary and diary insights, and
 walkthrough transcripts for walk & talk summaries. What goes where is listed in
 `subprocessors.md`. Those services are contractually bound not to train on it.
 
-You can export at any time from within the product.
+You can download everything at any time from the Billing tab.
 
 ## 8. Deleting your company
 
