@@ -1,3 +1,4 @@
+import { vatCheckoutFields, vatLineRates } from '@/lib/vat'
 import { NextResponse } from 'next/server'
 import { createClient, createServiceClient } from '@/lib/supabase/server'
 import Stripe from 'stripe'
@@ -111,6 +112,12 @@ export async function POST(request: Request) {
     checkoutPayload.customer_email = user.email
   } else {
     return NextResponse.json({ error: 'Cannot create checkout: no customer email available' }, { status: 400 })
+  }
+
+  // VAT on top for paid-only companies, once STRIPE_VAT_RATE_ID is set (lib/vat.ts).
+  if (pilotOn('paidOnlyBilling', company)) {
+    Object.assign(checkoutPayload.line_items[0], vatLineRates())
+    Object.assign(checkoutPayload, vatCheckoutFields(!!checkoutPayload.customer))
   }
 
   try {

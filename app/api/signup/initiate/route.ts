@@ -1,3 +1,4 @@
+import { vatCheckoutFields, vatLineRates } from '@/lib/vat'
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
@@ -363,7 +364,8 @@ async function paidOnlySignup(email: string, companyName: string, plan: Plan) {
       mode: 'subscription',
       payment_method_types: ['card'],
       customer_email: email,
-      line_items: [{ price: tier.priceId, quantity: 1 }],
+      line_items: [{ price: tier.priceId, quantity: 1, ...vatLineRates() }],
+      ...vatCheckoutFields(false),
       subscription_data: { metadata: { auth_user_id: authUserId, company_name: companyName, plan, paid_only: '1' } },
       success_url: `${appUrl}/signup/success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${appUrl}/signup?cancelled=true`,

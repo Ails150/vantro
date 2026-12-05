@@ -12,6 +12,7 @@ import { getCallerContext } from "@/lib/company-context"
 import { createServiceClient } from "@/lib/supabase/server"
 import { ADDONS, addonsOn, currentPeriod, meteredFor, type AddonKind } from "@/lib/usage"
 import { toPlan } from "@/lib/plan"
+import { vatCheckoutFields, vatLineRates } from "@/lib/vat"
 
 export const dynamic = "force-dynamic"
 
@@ -47,7 +48,9 @@ export async function POST(request: Request) {
   const session = await new Stripe(key).checkout.sessions.create({
     mode: "payment",
     ...(company.stripe_customer_id ? { customer: company.stripe_customer_id } : { customer_email: ctx.email || undefined }),
+    ...vatCheckoutFields(!!company.stripe_customer_id),
     line_items: [{
+      ...vatLineRates(),
       quantity: 1,
       price_data: {
         currency: "gbp",
