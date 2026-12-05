@@ -382,7 +382,7 @@ export default function WalkthroughsTab() {
                                 {isRealStream && (
                                   <div className="aspect-video bg-black">
                                     <iframe
-                                      src={`https://customer-6416opuz33lyk78q.cloudflarestream.com/${c.stream_video_id}/iframe`}
+                                      src={`/api/video/${c.stream_video_id}`}
                                       className="w-full h-full"
                                       allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture;"
                                       allowFullScreen

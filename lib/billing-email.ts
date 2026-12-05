@@ -127,3 +127,14 @@ export function usageNoticeEmail(
   )
   return { subject, html }
 }
+
+export function exportReadyEmail(companyName: string) {
+  const subject = `Your Vantro download is ready`
+  const html = frame(
+    "Your download is ready",
+    `<p style="line-height:1.6">The download of everything <strong>${esc(companyName)}</strong> has in Vantro is ready: spreadsheets of every record, and every photo, receipt, document and video.</p>
+     <p style="line-height:1.6">Open Billing in Vantro and choose <strong>Download</strong>. The file is kept for 7 days.</p>`,
+    { label: "Open Billing", url: `${APP_URL}/admin?tab=billing` },
+  )
+  return { subject, html }
+}

@@ -159,6 +159,7 @@ export const MEDIA_COLUMNS: Array<{ table: string; columns: string[] }> = [
   { table: "rams_documents", columns: ["document_url", "document_path"] },
   { table: "toolbox_talks", columns: ["document_url", "document_path"] },
   { table: "checklist_run_items", columns: ["photo_url", "video_url"] },
+  { table: "variations", columns: ["photo_paths"] },
 ]
 
 /**
@@ -173,35 +174,37 @@ export const MEDIA_COLUMNS: Array<{ table: string; columns: string[] }> = [
 export async function collectCompanyKeys(service: any, companyId: string): Promise<string[]> {
   const keys: string[] = []
 
+  // One column at a time, a page at a time. Asking for every column at once
+  // meant one renamed column failed the whole table (expense receipts were
+  // never found that way), and one unpaged select stopped at the server's
+  // 1,000-row page without saying so. Found 5 Dec 2026.
   for (const { table, columns } of MEDIA_COLUMNS) {
-    try {
-      const { data, error } = await service
-        .from(table)
-        .select(columns.join(", "))
-        .eq("company_id", companyId)
-        .limit(100000)
-
-      if (error) {
-        console.error(`[r2-purge] could not read ${table}: ${error.message}`)
-        continue
-      }
-
-      for (const row of data ?? []) {
-        for (const col of columns) {
-          const value = (row as any)[col]
-          if (Array.isArray(value)) {
-            for (const v of value) {
+    for (const col of columns) {
+      try {
+        for (let from = 0; ; from += 1000) {
+          const { data, error } = await service
+            .from(table)
+            .select(col)
+            .eq("company_id", companyId)
+            .not(col, "is", null)
+            .order("id", { ascending: true })
+            .range(from, from + 999)
+          if (error) {
+            if (from === 0) console.error(`[r2-purge] could not read ${table}.${col}: ${error.message}`)
+            break
+          }
+          for (const row of data ?? []) {
+            const value = (row as any)[col]
+            for (const v of Array.isArray(value) ? value : [value]) {
               const k = keyFromStoredValue(v)
               if (k) keys.push(k)
             }
-          } else {
-            const k = keyFromStoredValue(value)
-            if (k) keys.push(k)
           }
+          if (!data || data.length < 1000) break
         }
+      } catch (err: any) {
+        console.error(`[r2-purge] ${table}.${col} threw: ${err?.message || err}`)
       }
-    } catch (err: any) {
-      console.error(`[r2-purge] ${table} threw: ${err?.message || err}`)
     }
   }
 
@@ -214,6 +217,12 @@ export async function collectCompanyKeys(service: any, companyId: string): Promi
   // makes it safe to sweep rather than enumerate.
   const archiveKeys = await listPrefix(`audit-archive/${companyId}/`)
   keys.push(...archiveKeys)
+
+  // Videos moved off Cloudflare Stream (app/api/cron/video-archive) and
+  // built records downloads (app/api/admin/company-export). Both live under a
+  // company prefix and no row holds their keys as a URL, so they are listed.
+  keys.push(...(await listPrefix(`video-archive/${companyId}/`)))
+  keys.push(...(await listPrefix(`exports/${companyId}/`)))
 
   return Array.from(new Set(keys))
 }

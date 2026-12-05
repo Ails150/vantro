@@ -23,6 +23,14 @@
       "schedule": "30 6 * * *"
     },
     {
+      "path": "/api/cron/video-archive",
+      "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/export-worker",
+      "schedule": "*/2 * * * *"
+    },
+    {
       "path": "/api/cron/usage-notices",
       "schedule": "0 7 * * *"
     },

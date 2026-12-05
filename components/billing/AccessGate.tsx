@@ -10,6 +10,7 @@
 // Every message ends in something the reader can do. None says "contact us".
 
 import { useState } from 'react'
+import ExportRecords from './ExportRecords'
 import { PLANS, VAT_NOTE, formatPrice, type PaidPlan } from '@/lib/billing'
 import type { Access } from '@/lib/access'
 
@@ -115,7 +116,7 @@ export default function AccessGate({ access, isOwner, companyName, deleteOn }: P
             </button>
           ) : (
             <div className="flex flex-wrap gap-2 shrink-0">
-              <a href="/api/admin/company-export" download className="rounded-lg border border-gray-900 text-gray-900 text-sm font-semibold px-4 py-2">Download all records</a>
+              <ExportRecords tone="banner" />
               {(['payroll', 'suite'] as PaidPlan[]).map(key => (
                 <button key={key} onClick={() => subscribe(key)} disabled={busy !== null} className="rounded-lg bg-gray-900 text-white text-sm font-semibold px-4 py-2 disabled:opacity-50">
                   {busy === key ? 'Opening…' : `Resubscribe: ${PLANS[key].name} ${formatPrice(PLANS[key].price)}/mo ${VAT_NOTE}`}

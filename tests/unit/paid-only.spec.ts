@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test"
 import { createHmac } from "crypto"
 import { accessFor, canWrite, deletionDate, writeAlwaysAllowed, CANCELLED_RETENTION_DAYS, CANCELLED_REMINDER_DAYS } from "../../lib/access"
 import { deletionReminderEmail, subscriptionEndedEmail, usageNoticeEmail } from "../../lib/billing-email"
-import { zip, toCsv, crc32 } from "../../lib/zip"
+import { zip, toCsv, crc32, crcStart, crcUpdate, crcEnd, centralDirectory, localHeader } from "../../lib/zip"
 import { fieldTokenCompany, gateApplies } from "../../lib/billing-gate"
 import { check, PLAN_LIMITS, periodFor, resetsOn, bannerText } from "../../lib/usage"
 
@@ -160,4 +160,34 @@ test.describe("records zip", () => {
     expect(csv).toContain("'=HYPERLINK(1)")
     expect(csv).toContain('"{""a"":1}"')
   })
+})
+
+test.describe("records zip, large-file form", () => {
+  test("Python's zipfile opens what we write, byte for byte", () => {
+    const { execFileSync } = require("child_process")
+    const fs = require("fs"), os = require("os"), path = require("path")
+    const files = [{ name: "spreadsheets/a.csv", data: "x,y\n1,2\n" }, { name: "files/photos/ph£oto.jpg", data: new Uint8Array([255, 216, 0, 1, 2, 255, 217]) }]
+    const p = path.join(os.tmpdir(), `vz-${Date.now()}.zip`)
+    fs.writeFileSync(p, zip(files))
+    const out = execFileSync("python", ["-I", "-X", "utf8", "-c", "import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);assert z.testzip() is None;print([(i.filename,i.file_size) for i in z.infolist()])", p]).toString()
+    fs.unlinkSync(p)
+    expect(out).toContain("('spreadsheets/a.csv', 8)")
+    expect(out).toContain("('files/photos/ph£oto.jpg', 7)")
+  })
+  test("past 4 GB the end records switch to ZIP64", () => {
+    const cd = centralDirectory([{ name: "big.mp4", crc: 1, size: 5_000_000_000, offset: 4_500_000_000 }], 9_500_000_100)
+    expect(cd.includes(Buffer.from([0x50, 0x4b, 0x06, 0x06]))).toBe(true) // ZIP64 end record
+    expect(cd.includes(Buffer.from([0x50, 0x4b, 0x06, 0x07]))).toBe(true) // its locator
+    const small = centralDirectory([{ name: "a", crc: 1, size: 10, offset: 0 }], 40)
+    expect(small.includes(Buffer.from([0x50, 0x4b, 0x06, 0x06]))).toBe(false)
+    expect(localHeader("big.mp4", 1, 5_000_000_000).readUInt32LE(18)).toBe(0xffffffff)
+  })
+  test("a running CRC matches the one-shot CRC", () => {
+    const a = Buffer.from("hello "), b = Buffer.from("world")
+    expect(crcEnd(crcUpdate(crcUpdate(crcStart(), a), b))).toBe(crc32(Buffer.from("hello world")))
+  })
+})
+
+test("a locked company can still build its download", () => {
+  expect(writeAlwaysAllowed("/api/admin/company-export")).toBe(true)
 })

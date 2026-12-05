@@ -7,6 +7,7 @@ import { isDashboardRole } from "@/lib/company-context"
 
 import { fetchAuditData } from "@/lib/audit/data"
 import { isDrawnSignature } from "@/lib/variation-document"
+import { streamUidFromUrl } from "@/lib/stream-videos"
 import { check as usageCheck, meteredFor, record as recordUsage } from "@/lib/usage"
 import { attendanceCells } from "@/lib/audit/attendance"
 import { createPackRecord, type PackIntegrity } from "@/lib/audit/pack"
@@ -32,6 +33,13 @@ function escapeHtml(s: any): string {
  */
 function renderVideoBlock(videoUrl: string | null | undefined, label: string = "Video evidence"): string {
   if (!videoUrl) return ""
+  // A Stream video may since have moved to our own storage (video-archive),
+  // so the pack links through /api/video, which serves whichever copy exists.
+  const uid = streamUidFromUrl(videoUrl)
+  if (uid) {
+    const app = (process.env.NEXT_PUBLIC_APP_URL || "https://app.getvantro.com").replace(/\/$/, "")
+    videoUrl = `${app}/api/video/${uid}`
+  }
   const safe = escapeHtml(videoUrl)
 
   // Cloudflare Stream URLs end in /iframe and are HTML pages, not video files.
@@ -43,11 +51,14 @@ function renderVideoBlock(videoUrl: string | null | undefined, label: string = "
   const isCloudflareStream =
     videoUrl.includes("cloudflarestream.com") ||
     videoUrl.includes("videodelivery.net") ||
-    videoUrl.endsWith("/iframe")
+    videoUrl.endsWith("/iframe") ||
+    !!uid
 
   // Build "Open full size" link — for Stream URLs, derive the watch page
   let openUrl = videoUrl
-  if (isCloudflareStream && videoUrl.endsWith("/iframe")) {
+  if (uid) {
+    openUrl = `${videoUrl}?watch=1`
+  } else if (isCloudflareStream && videoUrl.endsWith("/iframe")) {
     // Replace /iframe suffix with /watch for a public view page
     openUrl = videoUrl.replace(/\/iframe$/, "/watch")
   }

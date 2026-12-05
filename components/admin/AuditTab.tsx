@@ -1,5 +1,6 @@
 "use client"
 
+import { playableVideoUrl } from "@/lib/stream-videos"
 import { useState, useEffect } from "react"
 import UpgradeAIAuditPack from "./UpgradeAIAuditPack"
 import { can, type Plan } from "@/lib/plan"
@@ -696,7 +697,7 @@ export default function AuditTab({ jobs, plan }: Props) {
                                     {c.stream_video_id && !c.stream_video_id.includes("test") && (
                                       <div className="aspect-video bg-black">
                                         <iframe
-                                          src={`https://customer-6416opuz33lyk78q.cloudflarestream.com/${c.stream_video_id}/iframe`}
+                                          src={`/api/video/${c.stream_video_id}`}
                                           className="w-full h-full"
                                           allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture;"
                                           allowFullScreen
@@ -883,7 +884,7 @@ export default function AuditTab({ jobs, plan }: Props) {
                                               </div>
                                             )}
                                             {e.video_url && (
-                                              <a href={e.video_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 bg-surface-hover hover:bg-surface-hover rounded text-[10px]">📹 Video</a>
+                                              <a href={playableVideoUrl(e.video_url) || undefined} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 bg-surface-hover hover:bg-surface-hover rounded text-[10px]">📹 Video</a>
                                             )}
                                           </div>
                                         </div>

@@ -5,6 +5,7 @@
 // when add-ons are switched on (VANTRO_ADDONS_ON).
 
 import * as React from 'react'
+import ExportRecords from './ExportRecords'
 
 type Line = { metric: string; label: string; used: string; limit: string; percent: number }
 type Usage = { lines: Line[]; resetsOn: string; addonsOn: boolean }
@@ -54,8 +55,8 @@ export default function UsagePanel({ canBuy, canExport }: { canBuy: boolean; can
       {canExport && (
         <div className="mt-6">
           <h3 className="text-sm font-semibold text-ink">Your records</h3>
-          <p className="mt-1 text-sm text-ink-muted">One file with your timesheets, payroll weeks and exports, expenses, leave, workers, jobs, diary, QA, defects, variations and incidents. It opens in Excel.</p>
-          <a href="/api/admin/company-export" className="mt-2 inline-block rounded-lg border border-line px-3 py-2 text-sm font-semibold" download>Download all records</a>
+          <p className="mt-1 text-sm text-ink-muted">One file with everything: spreadsheets of your timesheets, payroll weeks and exports, expenses, leave, workers, jobs, diary, QA, defects, variations and incidents, and every photo, receipt, document and video.</p>
+          <ExportRecords />
         </div>
       )}
     </section>

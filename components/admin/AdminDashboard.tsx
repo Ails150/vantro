@@ -1,4 +1,5 @@
 "use client"
+import { playableVideoUrl } from "@/lib/stream-videos"
 import MemberSchedule from "@/components/admin/MemberSchedule"
 import PayrollTab from "@/components/admin/PayrollTab"
 import { EmailAlertPrefs } from "@/components/admin/EmailAlertPrefs"
@@ -2571,7 +2572,7 @@ export default function AdminDashboard({ user, userData, company, jobs, signins,
                         )}
                         {hasVideo && (
                           <div className="mt-2">
-                            <iframe src={d.video_url} className="w-full max-w-sm aspect-video rounded-lg border border-gray-200" allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture" allowFullScreen />
+                            <iframe src={playableVideoUrl(d.video_url) || undefined} className="w-full max-w-sm aspect-video rounded-lg border border-gray-200" allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture" allowFullScreen />
                           </div>
                         )}
                         {(d.reply || localReplies[d.id]) && (
@@ -2772,7 +2773,7 @@ export default function AdminDashboard({ user, userData, company, jobs, signins,
                       )}
                       {a.diary_entries?.video_url && (
                         <div className="mt-2">
-                          <iframe src={a.diary_entries.video_url} allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture;" allowFullScreen className="w-full max-w-md aspect-video rounded-lg border border-gray-200 bg-black"/>
+                          <iframe src={playableVideoUrl(a.diary_entries.video_url) || undefined} allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture;" allowFullScreen className="w-full max-w-md aspect-video rounded-lg border border-gray-200 bg-black"/>
                         </div>
                       )}
                     </div>

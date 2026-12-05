@@ -92,6 +92,7 @@ export const ALWAYS_ALLOWED_WRITE_PREFIXES = [
   "/api/installer/reset-pin",
   "/api/installer/setup-pin",
   "/api/admin/team/export", // a worker's data, which is theirs to have
+  "/api/admin/company-export", // everything the company has, before it is deleted
   "/api/admin/team/erase",  // erasure is a legal duty, paying or not
   "/api/installer/my-data",
   "/api/audit/",          // generating a pack is reading

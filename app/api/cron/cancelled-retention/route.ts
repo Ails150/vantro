@@ -30,6 +30,8 @@ import { CANCELLED_REMINDER_DAYS, CANCELLED_RETENTION_DAYS, deletionDate } from 
 import { meteredFor } from "@/lib/usage"
 import { collectCompanyKeys, purgeKeys } from "@/lib/r2-purge"
 import { deletionReminderEmail, sendBillingEmail } from "@/lib/billing-email"
+import { companyStreamVideos, deleteFromStream, issuedPackText } from "@/lib/stream-videos"
+import { buildingExport } from "@/lib/export-job"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -109,11 +111,22 @@ export async function GET(request: Request) {
       continue
     }
 
+    // A download still being built must finish first: deleting under it would
+    // leave the company with half its records. Tomorrow's run tries again.
+    if (await buildingExport(c.id)) {
+      report.push({ company: c.name, day, waiting: "a download of all records is still being built" })
+      continue
+    }
+
     // Day 30 or later: delete. Files first, while the rows that name them exist.
     const deleted: Record<string, number> = {}
     const failures: string[] = []
     let files = { deleted: 0, failed: 0 }
-    const keys = (await collectCompanyKeys(service, c.id)).filter(k => !k.startsWith("audit-archive/"))
+    // Audit pack copies are never deleted here; nor is the archived copy of a
+    // video kept for an issued pack.
+    const { data: keptVideos } = await service.from("video_archives").select("r2_key").eq("company_id", c.id).eq("kept_on_stream", true)
+    const keptKeys = new Set((keptVideos || []).map((r: any) => r.r2_key))
+    const keys = (await collectCompanyKeys(service, c.id)).filter(k => !k.startsWith("audit-archive/") && !keptKeys.has(k))
     if (dryRun) {
       for (const table of CANCELLED_PURGE_TABLES) {
         const { count } = await service.from(table).select("*", { count: "exact", head: true }).eq("company_id", c.id)
@@ -126,24 +139,35 @@ export async function GET(request: Request) {
       const r = await purgeKeys(keys)
       files = { deleted: r.deleted, failed: r.failed.length }
     }
+    // Videos still on Cloudflare Stream go too, except any in an Audit Pack
+    // already issued: those stay, as the archive keeps them (video-archive).
+    let streamDeleted = 0
+    {
+      const packs = await issuedPackText(service, c.id)
+      for (const v of await companyStreamVideos(service, c.id)) {
+        if (packs.includes(v.entityId)) continue
+        if (await deleteFromStream(v.uid)) streamDeleted++
+      }
+    }
+    await service.from("video_archives").delete().eq("company_id", c.id).eq("kept_on_stream", false)
     let total = 0
     for (const table of CANCELLED_PURGE_TABLES) {
       const { count, error: delErr } = await service.from(table).delete({ count: "exact" }).eq("company_id", c.id)
       if (delErr) { console.error(`[cancelled-retention] ${c.id}/${table}: ${delErr.message}`); failures.push(table); continue }
       if (count) { deleted[table] = count; total += count }
     }
-    if (total > 0 || files.deleted > 0) {
+    if (total > 0 || files.deleted > 0 || streamDeleted > 0) {
       const { error: logErr } = await service.from("retention_purges").insert({
         company_id: c.id,
         retention_days: CANCELLED_RETENTION_DAYS,
         cutoff: now.toISOString(),
-        deleted: { ...deleted, _files: files, _reason: "subscription ended", ...(failures.length ? { _failed: failures } : {}) },
+        deleted: { ...deleted, _files: files, _stream_videos: streamDeleted, _reason: "subscription ended", ...(failures.length ? { _failed: failures } : {}) },
         total_deleted: total,
       })
       if (logErr) console.error(`[cancelled-retention] could not log purge for ${c.id}:`, logErr.message)
     }
     console.log(`[cancelled-retention] company=${c.id} day=${day} rows=${total} files=${files.deleted}${failures.length ? ` failed=${failures.join(",")}` : ""}`)
-    report.push({ company: c.name, day, deleted, files, failures: failures.length ? failures : undefined })
+    report.push({ company: c.name, day, deleted, files, streamVideosDeleted: streamDeleted, failures: failures.length ? failures : undefined })
   }
   return NextResponse.json({ ok: true, dryRun, report })
 }
