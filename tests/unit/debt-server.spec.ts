@@ -69,7 +69,7 @@ test.describe("rows to DebtModelInput", () => {
       applications: APP_ROWS.map(r => applicationFromRow(r, [])),
       variations: FIXTURE_48K.variations,
       auditPack: FIXTURE_48K.auditPack,
-      approvals: [],
+      companyWording: [],
     }
     expect(input.debtor).toEqual(FIXTURE_48K.debtor)
     expect(input.contract).toEqual(FIXTURE_48K.contract)

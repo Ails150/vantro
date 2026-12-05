@@ -5,18 +5,16 @@
 // sentence with legal meaning comes from the model's rendered clauses. What is
 // written here is headings, table labels and factual captions.
 //
-// DRAFT MARKING. A clause still awaiting a solicitor prints with a "DRAFT" tag
-// beside it, and every page carrying at least one such clause gets
-// DRAFT_BANNER across the top. Banners are drawn last, once it is known which
-// pages carry a draft line, in space every page reserves for them.
+// WORDING. Clauses print exactly as the company has them (its own version, else
+// Vantro's template), with no marking: the document is the customer's.
 //
 // The Layout class below is shared with lib/debt/letter-pdf.ts, so the pack
-// and the letter mark drafts the same way and cannot drift apart.
+// and the letter lay clauses out the same way.
 
 import { PDFDocument, rgb, type PDFFont, type PDFPage, type RGB } from "pdf-lib"
 import { embedPdfFonts } from "../pdf-fonts"
 import { textSafety, wrapText } from "../pdf-text"
-import { DRAFT_BANNER, type RenderedClause } from "../legal-wording"
+import type { RenderedClause } from "../legal-wording"
 import { longDate } from "./dates"
 import { STATUTORY_MARGIN } from "./interest"
 import { formatPenceExact } from "./money"
@@ -40,12 +38,10 @@ export const PAGE_H = 841.89
 export const INK = rgb(0.043, 0.059, 0.078)
 export const MUTED = rgb(0.357, 0.4, 0.451)
 export const LINE = rgb(0.85, 0.86, 0.88)
-export const DRAFT_RED = rgb(0.75, 0.07, 0.07)
+export const ALERT_RED = rgb(0.75, 0.07, 0.07)
 const WHITE = rgb(1, 1, 1)
 const PANEL = rgb(0.96, 0.965, 0.975)
 
-/** Space for the DRAFT banner is reserved at the top of every page. */
-const BANNER_H = 24
 const FOOTER_Y = 30
 const BOTTOM_Y = 62
 
@@ -62,12 +58,12 @@ export type Cell = {
   color?: RGB
 }
 
-type PageInfo = { page: PDFPage; draft: boolean; foreign: boolean }
+type PageInfo = { page: PDFPage; foreign: boolean }
 
 /**
  * A flowing A4 layout: a cursor that moves down the page and starts a new page
  * when the next thing would not fit. Every draw goes through here so page
- * breaks, draft marking and Unicode safety are handled in one place.
+ * breaks and Unicode safety are handled in one place.
  */
 export class Layout {
   readonly pages: PageInfo[] = []
@@ -84,7 +80,7 @@ export class Layout {
     readonly margin: number,
   ) {
     this.bodyW = PAGE_W - margin * 2
-    this.topY = PAGE_H - Math.max(margin, 40) - BANNER_H - 6
+    this.topY = PAGE_H - Math.max(margin, 40) - 6
   }
 
   static async create(margin = 56, doc?: PDFDocument): Promise<Layout> {
@@ -97,13 +93,13 @@ export class Layout {
 
   newPage() {
     this.page = this.doc.addPage([PAGE_W, PAGE_H])
-    this.pages.push({ page: this.page, draft: false, foreign: false })
+    this.pages.push({ page: this.page, foreign: false })
     this.y = this.topY
   }
 
   /** Register a page that was copied in (an appendix), so the footer numbers it. */
   addForeign(page: PDFPage) {
-    this.pages.push({ page, draft: false, foreign: true })
+    this.pages.push({ page, foreign: true })
   }
 
   ensure(h: number) {
@@ -113,7 +109,6 @@ export class Layout {
   gap(n: number) { this.y -= n }
 
   private current(): PageInfo { return this.pages[this.pages.length - 1] }
-  markDraft() { this.current().draft = true }
 
   width(s: string, size: number, bold = false) {
     return (bold ? this.bold : this.regular).widthOfTextAtSize(this.safe(s), size)
@@ -226,60 +221,25 @@ export class Layout {
     this.y -= h
   }
 
-  private draftTag(y: number) {
-    const w = 42
-    const x = this.x0 + this.bodyW - w
-    this.page.drawRectangle({ x, y: y - 3, width: w, height: 13, borderColor: DRAFT_RED, borderWidth: 1, color: WHITE })
-    const tw = this.bold.widthOfTextAtSize("DRAFT", 7.5)
-    this.page.drawText("DRAFT", { x: x + (w - tw) / 2, y: y, size: 7.5, font: this.bold, color: DRAFT_RED })
-  }
-
-  /**
-   * A rendered legal clause, printed verbatim. Draft clauses get a DRAFT tag
-   * beside them (again on each page they continue onto) and mark their pages.
-   * Approved clauses carry a small note of who approved them.
-   */
+  /** A rendered legal clause, printed verbatim. A short clause is never split across a page break. */
   clause(rc: RenderedClause, opts: { size?: number; lineGap?: number; after?: number } = {}) {
     const size = opts.size ?? 10
     const lh = size * (opts.lineGap ?? 1.45)
-    const width = this.bodyW - (rc.draft ? 52 : 0)
-    const lines = this.wrap(rc.text, size, width)
-    // A short clause is never split across a page break.
+    const lines = this.wrap(rc.text, size, this.bodyW)
     if (lines.length <= 5) this.ensure(lines.length * lh)
-    let taggedPage: PDFPage | null = null
     for (const line of lines) {
       this.ensure(lh)
-      if (rc.draft) {
-        this.markDraft()
-        if (taggedPage !== this.page) {
-          this.draftTag(this.y - size)
-          taggedPage = this.page
-        }
-      }
       if (line) this.draw(line, this.x0, this.y - size, size)
       this.y -= lh
-    }
-    if (!rc.draft && rc.approval) {
-      this.ensure(12)
-      this.draw(`Approved by ${rc.approval.solicitor_name}, ${rc.approval.firm}`, this.x0, this.y - 7.5, 7.5, { color: MUTED })
-      this.y -= 12
     }
     this.y -= opts.after ?? 6
   }
 
-  /** Draw banners on draft pages and the footer on every page, then save. */
+  /** Draw the footer on every page, then save. */
   async finish(footer: (n: number, of: number) => string): Promise<Uint8Array> {
     const total = this.pages.length
     this.pages.forEach((p, i) => {
       const { width, height } = p.page.getSize()
-      if (p.draft) {
-        const by = height - Math.max(this.margin, 40) - BANNER_H + 6
-        p.page.drawRectangle({ x: this.x0, y: by, width: width - this.x0 * 2, height: BANNER_H, color: DRAFT_RED })
-        const t = this.fit(DRAFT_BANNER, 10.5, width - this.x0 * 2 - 16, true)
-        const tw = this.width(t, 10.5, true)
-        this.page = p.page
-        this.draw(t, (width - tw) / 2, by + 8, 10.5, { bold: true, color: WHITE })
-      }
       const text = this.safe(footer(i + 1, total))
       const tw = this.regular.widthOfTextAtSize(text, 8)
       if (p.foreign) {
@@ -326,7 +286,7 @@ export function drawInvoiceSchedule(L: Layout, model: DebtModel, appendixFor?: (
   for (const s of model.invoiceStates) {
     const due = longDate(s.effectiveDueOn) + (s.dueAgreed ? "" : "\n(30 days, not agreed)")
     L.row([
-      { text: s.voided ? `${s.number}\nVOID` : s.number, w: w(c.num), bold: true, color: s.voided ? DRAFT_RED : INK },
+      { text: s.voided ? `${s.number}\nVOID` : s.number, w: w(c.num), bold: true, color: s.voided ? ALERT_RED : INK },
       { text: longDate(s.issuedOn), w: w(c.issued) },
       { text: due, w: w(c.due) },
       { text: money(s.amountPence), w: w(c.amount), align: "right" },

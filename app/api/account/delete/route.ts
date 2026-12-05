@@ -144,6 +144,8 @@ export async function POST(request: Request) {
     // 'expenses', which they reference ON DELETE RESTRICT. These tables refuse
     // DELETE by trigger, so purge_company_debt() above has already emptied
     // them; these entries are the backstop and delete nothing when it worked.
+    'company_legal_wording',
+    'letter_wording_reviews',
     'payment_notices_received',
     'job_invoice_payments',
     'job_invoices',

@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/Card"
 import { formatPence, formatPenceExact } from "@/lib/debt/money"
 import { DEBTOR_TYPES, type DebtorType } from "@/lib/debt/interest"
 import { longDate } from "@/lib/debt/dates"
+import { REVIEW_STATEMENT, TEMPLATE_NOTICE } from "@/lib/legal-notice"
 
 /**
  * Debt recovery: what is overdue, and for one job, everything a solicitor or
@@ -138,9 +139,10 @@ type DebtDetail = {
       lines: unknown[]
     }
     constructionAct: Array<{ applicationId: string; result: ActResult }> | null
-    hasDraft: boolean
+    usesCompanyWording: boolean
     claimableTotalPence: number
   }
+  letterWording: { wordingSha256: string; reviewed: { byName: string; at: string } | null }
   packs: Array<{ reference: string; generatedAt: string; documentSha256: string }>
 }
 
@@ -241,6 +243,7 @@ function days(n: number): string {
 
 export default function DebtTab() {
   const [jobId, setJobId] = useState<string | null>(null)
+  const [wording, setWording] = useState(false)
 
   return (
     <PageTransition>
@@ -248,18 +251,29 @@ export default function DebtTab() {
         title="Debt recovery"
         description="What is overdue, and for each job the record a solicitor will ask for: the debtor, the contract, every invoice and payment, and the notices."
       />
-      {jobId ? (
+      <TemplateNotice />
+      {wording ? (
+        <WordingView onBack={() => setWording(false)} />
+      ) : jobId ? (
         <JobView jobId={jobId} onBack={() => setJobId(null)} />
       ) : (
-        <Overview onOpen={setJobId} />
+        <Overview onOpen={setJobId} onWording={() => setWording(true)} />
       )}
     </PageTransition>
   )
 }
 
+function TemplateNotice() {
+  return (
+    <p className="mb-4 rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink-muted">
+      {TEMPLATE_NOTICE}
+    </p>
+  )
+}
+
 // ---------------------------------------------------------------- overview
 
-function Overview({ onOpen }: { onOpen: (jobId: string) => void }) {
+function Overview({ onOpen, onWording }: { onOpen: (jobId: string) => void; onWording: () => void }) {
   const [overdue, setOverdue] = useState<OverdueInvoice[]>([])
   const [sentence, setSentence] = useState<string | null>(null)
   const [jobs, setJobs] = useState<DebtJobSummary[]>([])
@@ -291,6 +305,11 @@ function Overview({ onOpen }: { onOpen: (jobId: string) => void }) {
   return (
     <div className="space-y-6">
       {error && <p className="text-sm text-danger">{error}</p>}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="secondary" size="sm" onClick={onWording}>Letter and pack wording</Button>
+        <span className="text-xs text-ink-subtle">Vantro&apos;s template, or your own words for any clause.</span>
+      </div>
 
       <Card title="Open a job">
         {jobs.length === 0 ? (
@@ -1201,7 +1220,10 @@ function DocumentsSection({ detail, onChanged }: { detail: DebtDetail; onChanged
   const [busy, setBusy] = useState<null | "pack" | "letter">(null)
   const [packErr, setPackErr] = useState<string | null>(null)
   const [letterErr, setLetterErr] = useState<string | null>(null)
+  const [reviewOpen, setReviewOpen] = useState(false)
+  const [ticked, setTicked] = useState(false)
   const hasPack = detail.packs.length > 0
+  const reviewed = detail.letterWording.reviewed
 
   async function issuePack() {
     setBusy("pack")
@@ -1213,20 +1235,24 @@ function DocumentsSection({ detail, onChanged }: { detail: DebtDetail; onChanged
   }
 
   async function letter() {
+    // Always show the notice first; before the first letter, and whenever the
+    // wording has changed since the last review, the tick is required too.
+    if (!reviewOpen) { setReviewOpen(true); setTicked(false); return }
     setBusy("letter")
     setLetterErr(null)
+    if (!reviewed) {
+      const rv = await api("/api/admin/debt/wording/review", "POST", { reviewed: true, wordingSha256: detail.letterWording.wordingSha256 })
+      if (!rv.ok) { setBusy(null); setLetterErr(rv.error); onChanged(); return }
+    }
     const r = await downloadPdf("/api/admin/debt/letter", { jobId: detail.job.id }, "letter-of-claim.pdf")
     setBusy(null)
-    if (!r.ok) setLetterErr(r.error)
+    if (!r.ok) { setLetterErr(r.error); onChanged(); return }
+    setReviewOpen(false)
+    onChanged()
   }
 
   return (
     <Card title="Documents">
-      {detail.model.hasDraft && (
-        <p className="mb-3 rounded-md bg-warn-wash px-3 py-2 text-sm text-warn">
-          Legal wording in these documents is marked DRAFT until a solicitor approves it.
-        </p>
-      )}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="primary" size="sm" disabled={busy !== null} onClick={issuePack}>
@@ -1241,6 +1267,29 @@ function DocumentsSection({ detail, onChanged }: { detail: DebtDetail; onChanged
           </Button>
           {!hasPack && <span className="text-xs text-ink-subtle">Issue a Debt Pack first; the letter refers to it.</span>}
         </div>
+        {reviewOpen && (
+          <div className="space-y-2 rounded-md border border-line bg-surface px-3 py-3 text-sm">
+            <p className="font-medium text-ink">{TEMPLATE_NOTICE}</p>
+            <p className="text-ink-muted">
+              The figures, interest and dates come from the record and cannot be edited in the letter. The wording is
+              {detail.model.usesCompanyWording ? " your company's" : " Vantro's template"}; change it under Letter and pack wording.
+            </p>
+            {reviewed ? (
+              <p className="text-xs text-ink-subtle">Wording reviewed by {reviewed.byName}, {packDate(reviewed.at)}.</p>
+            ) : (
+              <label className="flex items-center gap-2 text-ink">
+                <input type="checkbox" checked={ticked} onChange={e => setTicked(e.target.checked)} />
+                {REVIEW_STATEMENT}
+              </label>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button variant="primary" size="sm" disabled={busy !== null || (!reviewed && !ticked)} onClick={letter}>
+                {busy === "letter" ? "Preparing…" : "Produce letter"}
+              </Button>
+              <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => setReviewOpen(false)}>Cancel</Button>
+            </div>
+          </div>
+        )}
         {letterErr && <p className="text-sm text-danger">{letterErr}</p>}
       </div>
 
@@ -1259,6 +1308,135 @@ function DocumentsSection({ detail, onChanged }: { detail: DebtDetail; onChanged
         </div>
       )}
     </Card>
+  )
+}
+
+// ---------------------------------------------------------------- wording
+
+type ClauseView = {
+  id: string
+  inLetter: boolean
+  defaultText: string
+  placeholders: string[]
+  text: string
+  source: "vantro" | "company"
+  savedByName: string | null
+  savedAt: string | null
+  history: Array<{ id: string; text: string; savedByName: string | null; savedAt: string }>
+}
+
+const CLAUSE_GROUPS: Array<{ title: string; prefix: string }> = [
+  { title: "Debt Pack", prefix: "pack." },
+  { title: "Letter of claim", prefix: "letter." },
+  { title: "Reply form", prefix: "reply." },
+]
+
+function WordingView({ onBack }: { onBack: () => void }) {
+  const [clauses, setClauses] = useState<ClauseView[] | null>(null)
+  const [review, setReview] = useState<{ byName: string; at: string } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    const r = await api<{ clauses: ClauseView[]; letterReview: { reviewed: { byName: string; at: string } | null } }>("/api/admin/debt/wording", "GET")
+    if (!r.ok) { setError(r.error); return }
+    setClauses(r.data.clauses)
+    setReview(r.data.letterReview.reviewed)
+  }, [])
+  useEffect(() => { load() }, [load])
+
+  return (
+    <div className="space-y-6">
+      <Button variant="ghost" size="sm" onClick={onBack}>← Back</Button>
+      <Card title="Letter and pack wording">
+        <p className="text-sm text-ink-muted">
+          Vantro&apos;s wording is a starting template. Change any clause to your own words; every version is kept with who
+          saved it and when. Words in curly brackets, such as {"{amount}"}, are filled in from the record and must stay.
+        </p>
+        <p className="mt-2 text-sm text-ink-muted">
+          {review
+            ? `Letter wording last reviewed by ${review.byName}, ${packDate(review.at)}. Changing any letter clause asks for a new review.`
+            : "The letter wording has not been reviewed as it stands. You will be asked to confirm before the next letter."}
+        </p>
+      </Card>
+      {error && <p className="text-sm text-danger">{error}</p>}
+      {!clauses && !error && <div className="py-12 text-center text-ink-subtle">Loading…</div>}
+      {clauses && CLAUSE_GROUPS.map(g => (
+        <Card key={g.prefix} title={g.title}>
+          <div className="space-y-5">
+            {clauses.filter(c => c.id.startsWith(g.prefix)).map(c => <ClauseEditor key={c.id} clause={c} onSaved={load} />)}
+          </div>
+        </Card>
+      ))}
+    </div>
+  )
+}
+
+function ClauseEditor({ clause, onSaved }: { clause: ClauseView; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false)
+  const [draftText, setDraftText] = useState(clause.text)
+  const [showHistory, setShowHistory] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  async function save(body: Record<string, unknown>) {
+    setBusy(true)
+    setErr(null)
+    const r = await api("/api/admin/debt/wording", "PUT", { clauseId: clause.id, ...body })
+    setBusy(false)
+    if (!r.ok) { setErr(r.error); return }
+    setEditing(false)
+    onSaved()
+  }
+
+  return (
+    <div className="border-b border-line pb-4 last:border-0 last:pb-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-mono text-xs text-ink-subtle">{clause.id}</span>
+        <span className={`rounded px-1.5 py-0.5 text-xs ${clause.source === "company" ? "bg-canvas text-ink" : "text-ink-subtle"}`}>
+          {clause.source === "company"
+            ? `Your version${clause.savedByName ? `, ${clause.savedByName}` : ""}${clause.savedAt ? `, ${packDate(clause.savedAt)}` : ""}`
+            : "Vantro template"}
+        </span>
+      </div>
+      {editing ? (
+        <div className="mt-2 space-y-2">
+          <textarea className={`${input} min-h-[8rem]`} value={draftText} onChange={e => setDraftText(e.target.value)} />
+          <p className="text-xs text-ink-subtle">
+            Must keep: {clause.placeholders.length ? clause.placeholders.map(p => `{${p}}`).join(", ") : "no placeholders"}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" size="sm" disabled={busy} onClick={() => save({ text: draftText })}>{busy ? "Saving…" : "Save"}</Button>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => { setEditing(false); setDraftText(clause.text); setErr(null) }}>Cancel</Button>
+          </div>
+        </div>
+      ) : (
+        <p className="mt-1 whitespace-pre-wrap text-sm text-ink">{clause.text}</p>
+      )}
+      {!editing && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Button variant="secondary" size="sm" onClick={() => { setDraftText(clause.text); setEditing(true) }}>Edit</Button>
+          {clause.source === "company" && (
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => save({ restoreDefault: true })}>Restore Vantro template</Button>
+          )}
+          {clause.history.length > 0 && (
+            <Button variant="ghost" size="sm" onClick={() => setShowHistory(h => !h)}>
+              {showHistory ? "Hide history" : `History (${clause.history.length})`}
+            </Button>
+          )}
+        </div>
+      )}
+      {err && <p className="mt-1 text-sm text-danger">{err}</p>}
+      {showHistory && (
+        <ol className="mt-2 space-y-2 border-l border-line pl-3">
+          {clause.history.map(h => (
+            <li key={h.id} className="text-xs">
+              <p className="text-ink-subtle">{h.savedByName || "Unknown"}, {packDate(h.savedAt)}</p>
+              <p className="whitespace-pre-wrap text-ink-muted">{h.text}</p>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
   )
 }
 

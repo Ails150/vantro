@@ -62,5 +62,5 @@ export const FIXTURE_48K: DebtModelInput = {
     verifyUrl: "https://app.getvantro.com/verify?ref=VTR-20261113-EXAMPLE0",
     createdNow: true,
   },
-  approvals: [],
+  companyWording: [],
 }

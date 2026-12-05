@@ -9,7 +9,7 @@
 // (the retention tracker reads it as pounds). It is converted here, at the
 // boundary, and nowhere else.
 
-import type { Approval } from "../legal-wording"
+import type { CompanyClause } from "../legal-wording"
 import { londonToday } from "./dates"
 import { isDebtorType } from "./interest"
 import type { DebtModelInput, DebtorDetails, VariationLine } from "./model"
@@ -158,14 +158,13 @@ export function variationFromRow(v: Row, signature: Row | null): VariationLine {
   }
 }
 
-export function approvalFromRow(r: Row): Approval {
+export function companyClauseFromRow(r: Row): CompanyClause {
   return {
-    clause_id: r.clause_id,
-    text_sha256: r.text_sha256,
-    solicitor_name: r.solicitor_name,
-    firm: r.firm,
-    sra_number: r.sra_number ?? null,
-    approved_at: r.approved_at,
+    clause_id: String(r.clause_id),
+    text: String(r.text),
+    version_id: String(r.id),
+    saved_by_name: r.saved_by_name ?? null,
+    saved_at: String(r.saved_at),
   }
 }
 

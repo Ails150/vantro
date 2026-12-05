@@ -8,6 +8,13 @@
 // produced is written to audit_log with the reference it cites, which route
 // it took (company: 14 days; individual: Pre-Action Protocol, 30 days) and the
 // SHA-256 of the PDF.
+//
+// The wording is the company's (its own version of each clause, else Vantro's
+// template). Before the company's first letter, and again whenever its letter
+// wording changes, an admin must confirm "I have reviewed this wording"
+// (POST /api/admin/debt/wording/review); without a review of the wording as it
+// stands, 409 REVIEW_REQUIRED with the hash to review. Figures are never
+// editable: they are the model's, filled into the wording's placeholders.
 
 import { OWNER_ROLES } from "@/lib/company-context"
 import { ownedId } from "@/lib/ownership"
@@ -15,7 +22,9 @@ import { londonToday } from "@/lib/debt/dates"
 import { DebtPackError } from "@/lib/debt/errors"
 import { bad, debtCaller, jsonBody, notFound, pdfResponse, slug, thrown } from "@/lib/debt/http"
 import { letterRoute, renderLetterOfClaimPdf } from "@/lib/debt/letter-pdf"
-import { loadDebtInput, verifyUrlFor } from "@/lib/debt/load"
+import { currentLetterReview, loadDebtInput, verifyUrlFor } from "@/lib/debt/load"
+import { letterWordingHash, TEMPLATE_NOTICE } from "@/lib/legal-wording"
+import { NextResponse } from "next/server"
 import { buildDebtModel } from "@/lib/debt/model"
 import { missingForIssue } from "@/lib/debt/rows"
 import crypto from "crypto"
@@ -45,6 +54,16 @@ export async function POST(request: Request) {
     const missing = missingForIssue(input)
     if (missing) throw new DebtPackError(409, missing)
 
+    const wordingSha256 = letterWordingHash(input.companyWording)
+    const review = await currentLetterReview(service, companyId, wordingSha256)
+    if (!review) {
+      return NextResponse.json({
+        error: `Review the letter wording first. ${TEMPLATE_NOTICE}`,
+        code: "REVIEW_REQUIRED",
+        wordingSha256,
+      }, { status: 409 })
+    }
+
     const model = buildDebtModel(input)
     const route = letterRoute(input.debtor.type!)
     const pdf = await renderLetterOfClaimPdf(model, { date: today, debtPackReference: reference, verifyUrl: verifyUrlFor(reference) })
@@ -57,7 +76,10 @@ export async function POST(request: Request) {
       action: "letter_of_claim_issued",
       entity_type: "jobs",
       entity_id: jobId,
-      details: { debtPackReference: reference, route, sha256, date: today, claimableTotalPence: model.claimableTotalPence },
+      details: {
+        debtPackReference: reference, route, sha256, date: today, claimableTotalPence: model.claimableTotalPence,
+        wordingSha256, wordingReviewId: review.id, wordingReviewedBy: review.reviewed_by_name,
+      },
     })
     // A letter with no record of having been produced is the thing the log is
     // for; refuse rather than hand one over unrecorded.

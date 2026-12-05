@@ -40,6 +40,8 @@ declare
   n_invoices integer;
   n_lines    integer;
   n_apps     integer;
+  n_wording  integer;
+  n_reviews  integer;
 begin
   if p_company_id is null then
     raise exception 'company id is required' using errcode = 'invalid_parameter_value';
@@ -64,6 +66,12 @@ begin
   delete from public.payment_applications where company_id = p_company_id;
   get diagnostics n_apps = row_count;
 
+  delete from public.company_legal_wording where company_id = p_company_id;
+  get diagnostics n_wording = row_count;
+
+  delete from public.letter_wording_reviews where company_id = p_company_id;
+  get diagnostics n_reviews = row_count;
+
   perform set_config('vantro.debt_purge', 'off', true);
 
   return jsonb_build_object(
@@ -71,7 +79,9 @@ begin
     'job_invoice_payments', n_payments,
     'job_invoices', n_invoices,
     'payment_application_lines', n_lines,
-    'payment_applications', n_apps
+    'payment_applications', n_apps,
+    'company_legal_wording', n_wording,
+    'letter_wording_reviews', n_reviews
   );
 end;
 $fn$;

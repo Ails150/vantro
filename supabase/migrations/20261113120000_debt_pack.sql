@@ -265,21 +265,74 @@ create trigger payment_notices_guard
   for each row execute function public.payment_notice_guard();
 
 -- ---------------------------------------------------------------------------
--- 5. Solicitor approvals of legal wording (platform level)
+-- 5. Legal wording: the company's own versions, and letter reviews
 -- ---------------------------------------------------------------------------
--- One row per clause per approved text. lib/legal-wording.ts compares
--- text_sha256 with the hash of the clause as it stands; any edit to the wording
--- makes the approval stop matching, and the clause prints as DRAFT again.
-create table if not exists public.legal_wording_approvals (
-  id              uuid primary key default gen_random_uuid(),
-  clause_id       text not null,
-  text_sha256     text not null check (text_sha256 ~ '^[0-9a-f]{64}$'),
-  solicitor_name  text not null check (char_length(trim(solicitor_name)) > 1),
-  firm            text not null check (char_length(trim(firm)) > 1),
-  sra_number      text,
-  approved_at     timestamptz not null default now(),
-  constraint legal_wording_approvals_unique unique (clause_id, text_sha256)
+-- lib/legal-wording.ts holds Vantro's default template. It is not legal
+-- advice and no solicitor approves it; each customer's solicitor decides.
+--
+-- company_legal_wording: a company's own text for a clause. Append-only, so
+-- every previous version is kept with who saved it and when; the newest row
+-- per clause is the one printed. Restoring the default is a row with
+-- is_default = true (text then holds the default as it stood).
+create table if not exists public.company_legal_wording (
+  id             uuid primary key default gen_random_uuid(),
+  company_id     uuid not null references public.companies(id) on delete cascade,
+  clause_id      text not null check (clause_id ~ '^[a-z_]+(\.[a-z_]+)+$'),
+  text           text not null check (char_length(text) between 1 and 4000),
+  text_sha256    text not null check (text_sha256 ~ '^[0-9a-f]{64}$'),
+  is_default     boolean not null default false,
+  saved_by       uuid references public.users(id) on delete set null,
+  saved_by_name  text,
+  saved_at       timestamptz not null default now()
 );
+create index if not exists company_legal_wording_company_clause
+  on public.company_legal_wording (company_id, clause_id, saved_at desc);
+
+-- letter_wording_reviews: before a company's first letter of claim, and again
+-- whenever its letter wording changes, an owner ticks "I have reviewed this
+-- wording". wording_sha256 is lib/legal-wording.ts letterWordingHash(): the
+-- exact letter and reply-form wording reviewed.
+create table if not exists public.letter_wording_reviews (
+  id                uuid primary key default gen_random_uuid(),
+  company_id        uuid not null references public.companies(id) on delete cascade,
+  wording_sha256    text not null check (wording_sha256 ~ '^[0-9a-f]{64}$'),
+  statement         text not null,
+  reviewed_by       uuid references public.users(id) on delete set null,
+  reviewed_by_name  text not null check (char_length(trim(reviewed_by_name)) > 0),
+  reviewed_at       timestamptz not null default now()
+);
+create index if not exists letter_wording_reviews_company
+  on public.letter_wording_reviews (company_id, wording_sha256, reviewed_at desc);
+
+-- History is kept: neither table is edited, and rows go only when the
+-- company's account is deleted (purge_company_debt sets the flag) or the
+-- company row itself is removed (cascade, which the flag also covers).
+create or replace function public.legal_wording_guard()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $fn$
+begin
+  if tg_op = 'DELETE' and current_setting('vantro.debt_purge', true) = 'on' then return old; end if;
+  if tg_op = 'DELETE' and not exists (select 1 from public.companies c where c.id = old.company_id) then return old; end if;
+  -- saved_by / reviewed_by may be cleared when a user is deleted (on delete set null).
+  if tg_op = 'UPDATE' and tg_table_name = 'company_legal_wording'
+     and (to_jsonb(new) - 'saved_by') = (to_jsonb(old) - 'saved_by') and new.saved_by is null then return new; end if;
+  if tg_op = 'UPDATE' and tg_table_name = 'letter_wording_reviews'
+     and (to_jsonb(new) - 'reviewed_by') = (to_jsonb(old) - 'reviewed_by') and new.reviewed_by is null then return new; end if;
+  raise exception 'wording history is not edited or deleted; save a new version' using errcode = 'restrict_violation';
+end;
+$fn$;
+
+drop trigger if exists company_legal_wording_guard on public.company_legal_wording;
+create trigger company_legal_wording_guard
+  before update or delete on public.company_legal_wording
+  for each row execute function public.legal_wording_guard();
+
+drop trigger if exists letter_wording_reviews_guard on public.letter_wording_reviews;
+create trigger letter_wording_reviews_guard
+  before update or delete on public.letter_wording_reviews
+  for each row execute function public.legal_wording_guard();
 
 -- ---------------------------------------------------------------------------
 -- 6. The issued document, on the pack record
@@ -300,9 +353,11 @@ comment on column public.audit_packs.document_sha256 is
 alter table public.job_invoices enable row level security;
 alter table public.job_invoice_payments enable row level security;
 alter table public.payment_notices_received enable row level security;
-alter table public.legal_wording_approvals enable row level security;
+alter table public.company_legal_wording enable row level security;
+alter table public.letter_wording_reviews enable row level security;
 revoke all on public.job_invoices, public.job_invoice_payments,
-  public.payment_notices_received, public.legal_wording_approvals
+  public.payment_notices_received, public.company_legal_wording,
+  public.letter_wording_reviews
   from anon, authenticated;
 
 -- ---------------------------------------------------------------------------

@@ -3,7 +3,7 @@
 // The letter of claim as a PDF. Like the pack, it only LAYS OUT the model:
 // figures come from the DebtModel, and every sentence of the body comes from a
 // letter./reply. clause in lib/legal-wording.ts, rendered here with the
-// model's figures and the platform's approvals. Laid out as correspondence
+// model's figures and the company's wording (its own, else Vantro's template). Laid out as correspondence
 // (sender, date, addressee, subject, body, sign-off) in the manner of
 // lib/retention-letter.ts.
 //
@@ -33,7 +33,7 @@ export async function renderLetterOfClaimPdf(model: DebtModel, issue: LetterIssu
   const L = await Layout.create(MARGIN)
   const inp = model.input
   const route = letterRoute(inp.debtor.type)
-  const clause = (id: ClauseId, vars: Record<string, string>): RenderedClause => renderClause(id, vars, inp.approvals)
+  const clause = (id: ClauseId, vars: Record<string, string>): RenderedClause => renderClause(id, vars, inp.companyWording)
 
   const amount = money(model.totals.outstandingPence)
   const debtorName = inp.debtor.companyName || inp.debtor.contactName || "the debtor"

@@ -1,21 +1,25 @@
 // lib/legal-wording.ts
 //
-// Every sentence Vantro prints that has legal meaning lives here, and nowhere
-// else. A clause is DRAFT until a solicitor has approved its EXACT current text:
-// the approval stores the SHA-256 of the text it approved, so changing a single
-// word puts the clause back to DRAFT automatically.
+// Vantro's DEFAULT wording for every sentence with legal meaning in the Debt
+// Pack and the letter of claim. It is a template, not legal advice: no
+// solicitor approves Vantro's wording, each customer's own solicitor decides.
 //
-// Approvals live in public.legal_wording_approvals (platform level, not per
-// company). Nothing is approved on day one, so everything prints as DRAFT.
+// A company may replace any clause with its own text (company_legal_wording,
+// append-only: every version is kept with who saved it and when). The pack and
+// the letter print the company's latest version where one exists, otherwise
+// the default below. Nothing printed says DRAFT.
 //
-// Placeholders are {name}. The hash is over the TEMPLATE, not the filled-in
-// text: a solicitor approves the wording, not each letter's figures.
+// Figures stay calculated and locked. A company's text must keep every
+// {placeholder} the default has (amounts, interest, dates are filled in from
+// the record, never typed) and may not add any other, nor type a £ amount.
+//
+// Before a company's first letter of claim, and again whenever its letter
+// wording changes, an owner ticks "I have reviewed this wording". The review
+// stores the SHA-256 of the exact letter wording reviewed (letterWordingHash).
 //
 // The Pre-Action Protocol for Debt Claims annexes an official Information
-// Sheet, Reply Form and Financial Statement. They are NOT reproduced here. The
-// reply form below is Vantro's own draft, and the individual letter says the
-// protocol's forms are enclosed; a solicitor approving the letter should swap
-// in the official forms.
+// Sheet, Reply Form and Financial Statement. They are NOT reproduced here; the
+// reply form below is Vantro's own template.
 
 import crypto from "crypto"
 
@@ -60,7 +64,7 @@ export const CLAUSES = {
   "letter.individual.enclosures":
     "Enclosed: schedule of invoices and payments; Information Sheet, Reply Form and Financial Statement in the forms annexed to the Pre-Action Protocol for Debt Claims.",
 
-  // --- Reply form (Vantro's own draft; see the header note) -------------------
+  // --- Reply form (Vantro's own template; see the header note) ----------------
   "reply.intro":
     "Please complete this form and return it to {creditor} by {reply_by}. Tick the boxes that apply.",
   "reply.options":
@@ -68,36 +72,90 @@ export const CLAUSES = {
 }
 
 export type ClauseId = keyof typeof CLAUSES
-
-export type Approval = {
-  clause_id: string
-  text_sha256: string
-  solicitor_name: string
-  firm: string
-  sra_number: string | null
-  approved_at: string
+export const CLAUSE_IDS = Object.keys(CLAUSES) as ClauseId[]
+export function isClauseId(v: unknown): v is ClauseId {
+  return typeof v === "string" && Object.prototype.hasOwnProperty.call(CLAUSES, v)
 }
 
-export function clauseHash(id: ClauseId): string {
-  return crypto.createHash("sha256").update(CLAUSES[id], "utf8").digest("hex")
+/** Clauses that can appear in a letter of claim (either route) or its reply form. */
+export const LETTER_CLAUSE_IDS = CLAUSE_IDS.filter(id => id.startsWith("letter.") || id.startsWith("reply."))
+
+export { REVIEW_STATEMENT, TEMPLATE_NOTICE } from "./legal-notice"
+
+/** A company's saved version of one clause (the latest per clause is the one used). */
+export type CompanyClause = {
+  clause_id: string
+  text: string
+  version_id: string
+  saved_by_name: string | null
+  saved_at: string
+}
+
+export function sha256(text: string): string {
+  return crypto.createHash("sha256").update(text, "utf8").digest("hex")
+}
+
+export function placeholders(text: string): string[] {
+  return [...new Set([...text.matchAll(/\{([a-z_]+)\}/g)].map(m => m[1]))].sort()
+}
+
+/** The text a company prints for a clause: its own latest version, else Vantro's default. */
+export function effectiveClause(id: ClauseId, company: CompanyClause[] = []): { text: string; source: "vantro" | "company"; version: CompanyClause | null } {
+  // Callers pass versions newest first; be safe and pick the newest anyway.
+  const mine = company.filter(c => c.clause_id === id).sort((a, b) => (a.saved_at < b.saved_at ? 1 : -1))[0]
+  return mine ? { text: mine.text, source: "company", version: mine } : { text: CLAUSES[id], source: "vantro", version: null }
 }
 
 export type RenderedClause = {
   id: ClauseId
   text: string
-  draft: boolean
-  approval: Approval | null
+  source: "vantro" | "company"
+  /** company_legal_wording.id of the version printed, or null for the default. */
+  versionId: string | null
+  /** SHA-256 of the template text printed (before figures were filled in). */
+  templateSha256: string
 }
 
 /** Fill a clause. Any {placeholder} left unfilled throws: a letter with "{amount}" in it must never go out. */
-export function renderClause(id: ClauseId, vars: Record<string, string>, approvals: Approval[] = []): RenderedClause {
-  const text = CLAUSES[id].replace(/\{([a-z_]+)\}/g, (_m, k: string) => {
+export function renderClause(id: ClauseId, vars: Record<string, string>, company: CompanyClause[] = []): RenderedClause {
+  const eff = effectiveClause(id, company)
+  const text = eff.text.replace(/\{([a-z_]+)\}/g, (_m, k: string) => {
     if (!(k in vars)) throw new Error(`clause ${id}: missing value for {${k}}`)
     return vars[k]
   })
-  const hash = clauseHash(id)
-  const approval = approvals.find(a => a.clause_id === id && a.text_sha256 === hash) || null
-  return { id, text, draft: !approval, approval }
+  return { id, text, source: eff.source, versionId: eff.version?.version_id ?? null, templateSha256: sha256(eff.text) }
 }
 
-export const DRAFT_BANNER = "DRAFT: legal wording not yet approved by a solicitor"
+export const MAX_CLAUSE_LENGTH = 4000
+
+/**
+ * Check a company's proposed text for a clause. Returns the problem in plain
+ * words, or null when it can be saved. The figures stay the record's: every
+ * placeholder of the default must stay, no new one may appear, and no £ amount
+ * may be typed in.
+ */
+export function clauseTextProblem(id: ClauseId, text: unknown): string | null {
+  if (typeof text !== "string") return "The wording must be text."
+  const t = text.split(String.fromCharCode(13)).join("")
+  if (!t.trim()) return "The wording cannot be empty. Use Restore default to go back to Vantro's template."
+  if (t.length > MAX_CLAUSE_LENGTH) return `The wording must be at most ${MAX_CLAUSE_LENGTH} characters.`
+  const want = placeholders(CLAUSES[id])
+  const got = placeholders(t)
+  const missing = want.filter(p => !got.includes(p))
+  const extra = got.filter(p => !want.includes(p))
+  if (missing.length) return `Keep ${missing.map(p => "{" + p + "}").join(", ")}: figures and dates are filled in from the record.`
+  if (extra.length) return `${extra.map(p => "{" + p + "}").join(", ")} is not available in this clause. Available: ${want.length ? want.map(p => "{" + p + "}").join(", ") : "none"}.`
+  if (/[{}]/.test(t.replace(/\{[a-z_]+\}/g, ""))) return "Curly brackets are only for the placeholders listed."
+  if (/£\s*\d/.test(t)) return "Do not type amounts. Use the placeholders, so the figures come from the record."
+  return null
+}
+
+/**
+ * The hash a letter review is tied to: every letter and reply-form clause as
+ * this company would print it today. Any change to any of them changes it, so
+ * the owner is asked to review again.
+ */
+export function letterWordingHash(company: CompanyClause[] = []): string {
+  const canon = LETTER_CLAUSE_IDS.map(id => [id, effectiveClause(id, company).text])
+  return sha256(JSON.stringify(canon))
+}

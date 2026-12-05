@@ -11,9 +11,10 @@
 import { createPackRecord } from "../audit/pack"
 import { fetchAuditData } from "../audit/data"
 import type { PackManifest } from "../audit/manifest"
+import type { CompanyClause } from "../legal-wording"
 import type { AuditPackRef, DebtModelInput } from "./model"
 import {
-  applicationFromRow, approvalFromRow, contractFromJob, creditorFromCompany, debtorFromJob,
+  applicationFromRow, companyClauseFromRow, contractFromJob, creditorFromCompany, debtorFromJob,
   invoiceFromRow, paymentFromRow, variationFromRow,
 } from "./rows"
 
@@ -46,6 +47,29 @@ export function verifyUrlFor(reference: string): string {
 function check<T>(res: { data: T; error: any }, what: string): T {
   if (res.error) throw new Error(`${what}: ${res.error.message}`)
   return res.data
+}
+
+/** The company's saved clause versions, newest first. */
+export async function loadCompanyWording(service: any, companyId: string): Promise<CompanyClause[]> {
+  const rows = (check(
+    await service.from("company_legal_wording")
+      .select("id, clause_id, text, saved_by_name, saved_at")
+      .eq("company_id", companyId)
+      .order("saved_at", { ascending: false }),
+    "company legal wording",
+  ) || []) as Row[]
+  return rows.map(companyClauseFromRow)
+}
+
+/** The latest letter wording review whose hash matches the wording as it stands, if any. */
+export async function currentLetterReview(service: any, companyId: string, wordingSha256: string) {
+  return check(
+    await service.from("letter_wording_reviews")
+      .select("id, reviewed_by_name, reviewed_at, wording_sha256")
+      .eq("company_id", companyId).eq("wording_sha256", wordingSha256)
+      .order("reviewed_at", { ascending: false }).limit(1).maybeSingle(),
+    "letter wording review",
+  ) as { id: string; reviewed_by_name: string; reviewed_at: string; wording_sha256: string } | null
 }
 
 export async function loadDebtInput(
@@ -130,12 +154,9 @@ export async function loadDebtInput(
       ) || []) as Row[])
     : []
 
-  // Platform level: every approval, matched to the clause text in lib/legal-wording.ts.
-  const approvals = (check(
-    await service.from("legal_wording_approvals")
-      .select("clause_id, text_sha256, solicitor_name, firm, sra_number, approved_at"),
-    "legal wording approvals",
-  ) || []) as Row[]
+  // The company's own wording, newest first; lib/legal-wording.ts uses the
+  // latest version of each clause and Vantro's default for the rest.
+  const companyWording = await loadCompanyWording(service, companyId)
 
   const debtPacks = (check(
     await service.from("audit_packs").select("reference, generated_at, document_sha256")
@@ -158,7 +179,7 @@ export async function loadDebtInput(
     applications: applications.map(a => applicationFromRow(a, notices)),
     variations: variations.map(v => variationFromRow(v, signatures.find(s => s.variation_id === v.id) ?? null)),
     auditPack,
-    approvals: approvals.map(approvalFromRow),
+    companyWording,
   }
 
   return { input, rows: { job, company, client, invoices, payments, applications, notices, debtPacks } }

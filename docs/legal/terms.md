@@ -82,6 +82,11 @@ We do not provide the lawful basis.
 break rules and schedules are yours. The pay engine is arithmetic on the numbers
 you give it.
 
+**Debt recovery templates are not legal advice.** The wording Vantro provides
+for debt packs and letters of claim is a template. We do not give legal advice,
+and you are responsible for the wording you send: have your solicitor check it
+first. Amounts, interest and dates are calculated from the records you enter.
+
 **Your users' accounts.** Keeping admin credentials safe, removing people who
 have left, and not sharing installer PINs. Deactivating a worker immediately
 invalidates their mobile session.

@@ -3,7 +3,10 @@ import { bankRateOn, referenceDateFor, KNOWN_UNTIL } from "../../lib/debt/boe-ba
 import { invoiceState, totals, overdueSentence, type Invoice, type Payment } from "../../lib/debt/money"
 import { compensationFor, interestBasis, invoiceInterest } from "../../lib/debt/interest"
 import { notifiedSum, paymentDates, trackerApplies } from "../../lib/debt/construction-act"
-import { CLAUSES, clauseHash, renderClause, type ClauseId } from "../../lib/legal-wording"
+import {
+  CLAUSES, LETTER_CLAUSE_IDS, TEMPLATE_NOTICE, clauseTextProblem, letterWordingHash, renderClause, sha256,
+  type ClauseId, type CompanyClause,
+} from "../../lib/legal-wording"
 
 // ---------------------------------------------------------------------------
 // THE £48,000 FIXTURE (the worked example). As at 13 Nov 2026.
@@ -195,12 +198,62 @@ test.describe("Construction Act tracker", () => {
 })
 
 test.describe("legal wording", () => {
-  test("everything is DRAFT until approved, and an approval is tied to the exact text", () => {
-    const id: ClauseId = "pack.interest.not_consumer"
-    expect(renderClause(id, {}).draft).toBe(true)
-    const approval = { clause_id: id, text_sha256: clauseHash(id), solicitor_name: "A", firm: "B", sra_number: "1", approved_at: "2026-11-13" }
-    expect(renderClause(id, {}, [approval]).draft).toBe(false)
-    expect(renderClause(id, {}, [{ ...approval, text_sha256: "0".repeat(64) }]).draft).toBe(true)
+  const v = (clause_id: string, text: string, saved_at: string, version_id = saved_at): CompanyClause =>
+    ({ clause_id, text, version_id, saved_by_name: "Owner", saved_at })
+
+  test("Vantro's template is used until the company saves its own; the newest version wins", () => {
+    const id: ClauseId = "letter.company.demand"
+    const vars = { amount: "£25,250.00", pay_by: "27 November 2026" }
+    const def = renderClause(id, vars)
+    expect(def.source).toBe("vantro")
+    expect(def.versionId).toBeNull()
+    expect(def.templateSha256).toBe(sha256(CLAUSES[id]))
+    const mine = [
+      v(id, "Pay {amount} by {pay_by}, please.", "2026-11-13T10:00:00Z", "old"),
+      v(id, "Kindly pay {amount} by {pay_by}.", "2026-11-13T11:00:00Z", "new"),
+    ]
+    const r = renderClause(id, vars, mine)
+    expect(r.source).toBe("company")
+    expect(r.versionId).toBe("new")
+    expect(r.text).toBe("Kindly pay £25,250.00 by 27 November 2026.")
+    // Another clause is untouched.
+    expect(renderClause("letter.individual.consequence", {}, mine).source).toBe("vantro")
+  })
+
+  test("nothing printed says DRAFT, and the default wording passes its own checks", () => {
+    for (const id of Object.keys(CLAUSES) as ClauseId[]) {
+      expect(CLAUSES[id]).not.toMatch(/draft/i)
+      expect(clauseTextProblem(id, CLAUSES[id])).toBeNull()
+    }
+    expect(TEMPLATE_NOTICE).toBe("Template only. Vantro does not give legal advice. Have your solicitor check the wording before you send it.")
+  })
+
+  test("figures stay the record's: placeholders kept, none added, no typed amounts", () => {
+    const id: ClauseId = "letter.company.demand"
+    expect(clauseTextProblem(id, "Please pay within 14 days, by {pay_by}.")).toMatch(/Keep \{amount\}/)
+    expect(clauseTextProblem(id, "Pay {amount} by {pay_by} plus {interest}.")).toMatch(/\{interest\} is not available/)
+    expect(clauseTextProblem(id, "Pay £25,000 ({amount}) by {pay_by}.")).toMatch(/Do not type amounts/)
+    expect(clauseTextProblem(id, "Pay {amount} by {pay_by} {")).toMatch(/Curly brackets/)
+    expect(clauseTextProblem(id, "   ")).toMatch(/cannot be empty/)
+    expect(clauseTextProblem(id, "x".repeat(4001) + "{amount}{pay_by}")).toMatch(/at most/)
+    expect(clauseTextProblem(id, "Our terms: pay {amount} by {pay_by}.")).toBeNull()
+  })
+
+  test("the letter review hash changes when, and only when, letter wording changes", () => {
+    const base = letterWordingHash([])
+    expect(base).toMatch(/^[0-9a-f]{64}$/)
+    // A pack clause is not letter wording.
+    expect(letterWordingHash([v("pack.purpose", "Our pack for {job}, {creditor} v {debtor}.", "2026-11-13T10:00:00Z")])).toBe(base)
+    // Any letter or reply clause is.
+    for (const id of LETTER_CLAUSE_IDS) {
+      expect(letterWordingHash([v(id, CLAUSES[id] + " ", "2026-11-13T10:00:00Z")])).not.toBe(base)
+    }
+    // Restoring the default text gives the original hash back.
+    const id: ClauseId = "letter.individual.consequence"
+    expect(letterWordingHash([
+      v(id, "Changed.", "2026-11-13T10:00:00Z"),
+      v(id, CLAUSES[id], "2026-11-13T11:00:00Z"),
+    ])).toBe(base)
   })
   test("a missing value throws rather than printing a placeholder", () => {
     expect(() => renderClause("letter.company.demand", { amount: "£1" })).toThrow(/missing value/)

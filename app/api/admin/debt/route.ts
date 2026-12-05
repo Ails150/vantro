@@ -14,7 +14,8 @@ import { ownedId } from "@/lib/ownership"
 import { trackerApplies } from "@/lib/debt/construction-act"
 import { londonToday } from "@/lib/debt/dates"
 import { debtCaller, notFound, thrown } from "@/lib/debt/http"
-import { loadDebtInput } from "@/lib/debt/load"
+import { currentLetterReview, loadDebtInput } from "@/lib/debt/load"
+import { letterWordingHash } from "@/lib/legal-wording"
 import { buildDebtModel } from "@/lib/debt/model"
 import { applicationView, clientPrefill, invoiceView, jobView } from "@/lib/debt/rows"
 
@@ -34,6 +35,8 @@ export async function GET(request: Request) {
     if (!loaded) return notFound()
     const { input, rows } = loaded
     const model = buildDebtModel(input)
+    const letterHash = letterWordingHash(input.companyWording)
+    const letterReview = await currentLetterReview(service, companyId, letterHash)
 
     return NextResponse.json({
       job: jobView(rows.job),
@@ -54,9 +57,10 @@ export async function GET(request: Request) {
         constructionAct: model.constructionAct
           ? model.constructionAct.map(x => ({ applicationId: x.application.id, result: x.result }))
           : null,
-        hasDraft: model.hasDraft,
+        usesCompanyWording: model.usesCompanyWording,
         claimableTotalPence: model.claimableTotalPence,
       },
+      letterWording: { wordingSha256: letterHash, reviewed: letterReview ? { byName: letterReview.reviewed_by_name, at: letterReview.reviewed_at } : null },
       packs: rows.debtPacks.map(p => ({
         reference: p.reference,
         generatedAt: p.generated_at,

@@ -9,7 +9,7 @@
 
 import crypto from "crypto"
 import { canonicalJson } from "../audit/manifest"
-import { renderClause, type Approval, type RenderedClause } from "../legal-wording"
+import { renderClause, type CompanyClause, type RenderedClause } from "../legal-wording"
 import { BOE_SOURCE } from "./boe-base-rate"
 import { notifiedSum, trackerApplies, type Application, type Notice, type NotifiedSum } from "./construction-act"
 import { longDate } from "./dates"
@@ -59,7 +59,8 @@ export type DebtModelInput = {
   applications: Array<Application & { datesSource: Record<string, string> | null; notices: Array<Notice & { fileSha256: string | null }> }>
   variations: VariationLine[]
   auditPack: AuditPackRef | null
-  approvals: Approval[]
+  /** The company's own clause versions (newest first); defaults fill the rest. */
+  companyWording: CompanyClause[]
 }
 
 export type DebtModel = {
@@ -79,15 +80,16 @@ export type DebtModel = {
   }
   constructionAct: null | Array<{ application: DebtModelInput["applications"][number]; result: NotifiedSum; wording: RenderedClause[] }>
   wording: RenderedClause[]
-  /** Any clause still awaiting a solicitor. Every page carrying one is marked. */
-  hasDraft: boolean
+  /** Any clause printed in the company's own words rather than Vantro's template. */
+  usesCompanyWording: boolean
   claimableTotalPence: number
 }
 
 const money = formatPenceExact
 
 export function buildDebtModel(input: DebtModelInput): DebtModel {
-  const { asOf, approvals } = input
+  const { asOf } = input
+  const cw = input.companyWording
   const states = input.invoices.map(i => invoiceState(i, input.payments, asOf))
   const t = totals(states)
 
@@ -104,15 +106,15 @@ export function buildDebtModel(input: DebtModelInput): DebtModel {
 
   const wording: RenderedClause[] = []
   const debtorName = input.debtor.companyName || input.debtor.contactName || "the debtor"
-  wording.push(renderClause("pack.purpose", { creditor: input.creditor.name, debtor: debtorName, job: input.job.name }, approvals))
+  wording.push(renderClause("pack.purpose", { creditor: input.creditor.name, debtor: debtorName, job: input.job.name }, cw))
   if (basis.applies) {
     const ref = claimable[0]?.referenceDate
-    if (ref) wording.push(renderClause("pack.interest.basis", { reference_date: longDate(ref) }, approvals))
-    if (claimable.some(l => !l.dueAgreed)) wording.push(renderClause("pack.interest.default_due", {}, approvals))
+    if (ref) wording.push(renderClause("pack.interest.basis", { reference_date: longDate(ref) }, cw))
+    if (claimable.some(l => !l.dueAgreed)) wording.push(renderClause("pack.interest.default_due", {}, cw))
   } else if (basis.reason === "consumer_debtor") {
-    wording.push(renderClause("pack.interest.not_consumer", {}, approvals))
+    wording.push(renderClause("pack.interest.not_consumer", {}, cw))
   } else if (basis.reason === "contract_remedy") {
-    wording.push(renderClause("pack.interest.not_contract_remedy", {}, approvals))
+    wording.push(renderClause("pack.interest.not_contract_remedy", {}, cw))
   }
 
   let constructionAct: DebtModel["constructionAct"] = null
@@ -124,22 +126,22 @@ export function buildDebtModel(input: DebtModelInput): DebtModel {
       if (result.from === "application" && result.outcome !== "not_yet_due") {
         w.push(renderClause("pack.notified_sum.from_application", {
           deadline: longDate(application.paymentNoticeDeadline), applied_on: longDate(application.appliedOn),
-        }, approvals))
+        }, cw))
       }
       if (result.outcome === "notified_sum_payable") {
         if (result.payLess === "received_late" && pl?.receivedOn) {
           w.push(renderClause("pack.notified_sum.payable_late_pay_less", {
             received_on: longDate(pl.receivedOn), deadline: longDate(application.payLessDeadline), amount: money(result.notifiedSumPence),
-          }, approvals))
+          }, cw))
         } else {
           w.push(renderClause("pack.notified_sum.payable", {
             deadline: longDate(application.payLessDeadline), amount: money(result.notifiedSumPence), final_date: longDate(application.finalDate),
-          }, approvals))
+          }, cw))
         }
       } else if (result.outcome === "needs_solicitor" && pl?.receivedOn) {
         w.push(renderClause("pack.notified_sum.needs_solicitor", {
           received_on: longDate(pl.receivedOn), deadline: longDate(application.payLessDeadline),
-        }, approvals))
+        }, cw))
       }
       return { application, result, wording: w }
     })
@@ -158,7 +160,7 @@ export function buildDebtModel(input: DebtModelInput): DebtModel {
     },
     constructionAct,
     wording,
-    hasDraft: all.some(w => w.draft),
+    usesCompanyWording: all.some(w => w.source === "company"),
     claimableTotalPence: t.outstandingPence + interestPence + compensationPence,
   }
 }
@@ -170,7 +172,7 @@ export function buildDebtModel(input: DebtModelInput): DebtModel {
 export function snapshot(model: DebtModel) {
   const i = model.input
   return {
-    v: 1,
+    v: 2,
     asOf: i.asOf,
     creditor: i.creditor,
     job: i.job,
@@ -200,7 +202,7 @@ export function snapshot(model: DebtModel) {
     variations: i.variations,
     auditPack: i.auditPack ? { reference: i.auditPack.reference, merkleRoot: i.auditPack.merkleRoot } : null,
     wording: [...model.wording, ...(model.constructionAct || []).flatMap(c => c.wording)]
-      .map(w => ({ id: w.id, draft: w.draft, approvedBy: w.approval?.solicitor_name ?? null })),
+      .map(w => ({ id: w.id, source: w.source, versionId: w.versionId, templateSha256: w.templateSha256 })),
     claimableTotalPence: model.claimableTotalPence,
   }
 }
