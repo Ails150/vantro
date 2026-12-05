@@ -13,11 +13,16 @@
 // one /api/cron/retention-purge already follows: audit_packs, evidence_hashes
 // and the archived pack copies under audit-archive/ are never touched here. A
 // pack given to a client must stay verifiable for as long as they hold it.
-// The company row and its logins stay too, so an admin can still sign in,
-// download those packs, or resubscribe.
+// The company row, its admins' logins and any job an issued pack was made
+// for stay too, so an admin can still sign in, open those packs, or resubscribe.
 //
-// WHAT GOES. Every record table below, all rows regardless of age, and the
-// photos, receipts, videos and documents those rows point at. Children first.
+// WHAT GOES. Every record table below, all rows regardless of age; the
+// photos, receipts, videos and documents those rows point at; walkthrough
+// clips; every other job; and every worker, anonymised the way
+// /api/admin/team/erase does it, with their login removed. Children first.
+//
+// Proved on a throwaway company on 5 Dec 2026 with real emails and a real
+// deletion (scripts/local/retention-real-run.ts, not committed).
 // One table failing does not stop the rest; a partial run is recorded as one,
 // and tomorrow's run tries again.
 //
@@ -32,6 +37,7 @@ import { collectCompanyKeys, purgeKeys } from "@/lib/r2-purge"
 import { deletionReminderEmail, sendBillingEmail } from "@/lib/billing-email"
 import { companyStreamVideos, deleteFromStream, issuedPackText } from "@/lib/stream-videos"
 import { buildingExport } from "@/lib/export-job"
+import { anonymisePatch, tablesToDelete } from "@/lib/gdpr"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -42,11 +48,9 @@ const DAY = 86_400_000
 /** Deleted on day 30, in this order. Never audit_packs or evidence_hashes. */
 const CANCELLED_PURGE_TABLES = [
   "location_logs",
-  "walkthrough_clips",
   "walkthroughs",
   "qa_approvals",
   "qa_submissions",
-  "checklist_run_items",
   "diary_entries",
   "defects",
   "incidents",
@@ -150,12 +154,60 @@ export async function GET(request: Request) {
       }
     }
     await service.from("video_archives").delete().eq("company_id", c.id).eq("kept_on_stream", false)
+
+    // Walkthrough clips carry no company id, so they go through their walkthroughs.
+    {
+      const { data: walks } = await service.from("walkthroughs").select("id").eq("company_id", c.id)
+      const ids = (walks || []).map((w: any) => w.id)
+      for (let i = 0; i < ids.length; i += 200) {
+        const { count, error: e } = await service.from("walkthrough_clips").delete({ count: "exact" }).in("walkthrough_id", ids.slice(i, i + 200))
+        if (e) failures.push("walkthrough_clips")
+        else if (count) deleted.walkthrough_clips = (deleted.walkthrough_clips || 0) + count
+      }
+    }
     let total = 0
     for (const table of CANCELLED_PURGE_TABLES) {
       const { count, error: delErr } = await service.from(table).delete({ count: "exact" }).eq("company_id", c.id)
       if (delErr) { console.error(`[cancelled-retention] ${c.id}/${table}: ${delErr.message}`); failures.push(table); continue }
       if (count) { deleted[table] = count; total += count }
     }
+    // Jobs go too, except a job an issued Audit Pack was made for: the pack
+    // names the job and its address, and must still open.
+    {
+      const { data: packs } = await service.from("audit_packs").select("job_id").eq("company_id", c.id)
+      const keep = new Set((packs || []).map((p: any) => p.job_id).filter(Boolean))
+      const { data: jobs } = await service.from("jobs").select("id").eq("company_id", c.id)
+      const gone = (jobs || []).map((j: any) => j.id).filter((id: string) => !keep.has(id))
+      for (let i = 0; i < gone.length; i += 200) {
+        const { count, error: e } = await service.from("jobs").delete({ count: "exact" }).in("id", gone.slice(i, i + 200))
+        if (e) { console.error(`[cancelled-retention] ${c.id}/jobs: ${e.message}`); failures.push("jobs") }
+        else if (count) { deleted.jobs = (deleted.jobs || 0) + count; total += count }
+      }
+      if (keep.size) deleted._jobs_kept_for_packs = keep.size
+    }
+
+    // Workers are erased the way /api/admin/team/erase erases one: the
+    // identity anonymised (which unlinks the login), their operational rows
+    // removed, then the login itself. Admins stay, so somebody can still sign
+    // in to download the Audit Packs or resubscribe.
+    {
+      const { data: people } = await service
+        .from("users")
+        .select("id, role, auth_user_id")
+        .eq("company_id", c.id)
+        .is("anonymised_at", null)
+        .not("role", "in", "(admin,superadmin)")
+      let erased = 0
+      for (const u of people || []) {
+        const { error: pe } = await service.from("users").update(anonymisePatch(u.id, null)).eq("id", u.id).eq("company_id", c.id)
+        if (pe) { console.error(`[cancelled-retention] ${c.id}/anonymise ${u.id}: ${pe.message}`); failures.push("workers"); continue }
+        for (const t of tablesToDelete()) await service.from(t.table).delete().eq(t.column, u.id)
+        if (u.auth_user_id) await service.auth.admin.deleteUser(u.auth_user_id).catch(() => {})
+        erased++
+      }
+      if (erased) deleted.workers_anonymised = erased
+    }
+
     if (total > 0 || files.deleted > 0 || streamDeleted > 0) {
       const { error: logErr } = await service.from("retention_purges").insert({
         company_id: c.id,
