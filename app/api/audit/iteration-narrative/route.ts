@@ -7,6 +7,7 @@
 //
 // Output: { narrative: string }
 
+import { check as usageCheck, meteredFor, record as recordUsage } from "@/lib/usage"
 import { NextResponse } from "next/server"
 import { GoogleGenerativeAI } from "@google/generative-ai"
 import { createClient, createServiceClient } from "@/lib/supabase/server"
@@ -126,6 +127,15 @@ Be specific with numbers but interpret them. Don't just list metrics.
 Don't use headers, bullets or markdown. Plain prose only.
 Write in UK English, professional but readable - imagine this is going to a paying client.`
 
+    // Fair use (lib/usage.ts): counts as one AI audit summary.
+    {
+      const { data: co } = await service.from("companies").select("id, slug, plan").eq("id", appUser.company_id).maybeSingle()
+      if (co && meteredFor(co)) {
+        const allowed = await usageCheck(service, co, "audit_narratives", 1)
+        if (!allowed.ok) return NextResponse.json({ error: allowed.message, code: allowed.code }, { status: allowed.status })
+        await recordUsage(service, co, "audit_narratives", 1)
+      }
+    }
     const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY)
     const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" })
     const result = await model.generateContent(prompt)

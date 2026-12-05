@@ -1,3 +1,4 @@
+import { billingGateForUser, gateApplies } from '@/lib/billing-gate'
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { assuranceLevelFromToken, hasVerifiedFactor, isMfaExempt } from '@/lib/mfa'
@@ -55,6 +56,18 @@ export async function updateSession(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser()
 
   const pathname = request.nextUrl.pathname
+
+  // A company that is not paying may read and export, not write. Only mutating
+  // /api requests are looked at; see lib/billing-gate.ts. The refreshed session
+  // cookies travel with the refusal, so a 402 never signs anybody out.
+  if (user && gateApplies(request.method, pathname)) {
+    const refusal = await billingGateForUser(request, pathname, user.id)
+    if (refusal) {
+      const out = new NextResponse(refusal.body, { status: refusal.status, headers: refusal.headers })
+      supabaseResponse.cookies.getAll().forEach(c => out.cookies.set(c))
+      return out
+    }
+  }
 
   // No session, or a path that must stay reachable. The exempt list is what
   // stops this being a trap -- without it the enrolment screen redirects to

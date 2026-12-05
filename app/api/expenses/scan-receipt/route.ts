@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server"
+import { check as usageCheck, meteredCompany, meteredFor, record as recordUsage } from "@/lib/usage"
+import { createServiceClient } from "@/lib/supabase/server"
 import { GoogleGenerativeAI } from "@google/generative-ai"
 import { verifyActiveFieldToken } from "@/lib/auth"
 import { checkRateLimit } from "@/lib/rate-limit"
@@ -136,6 +138,19 @@ export async function POST(request: Request) {
   } catch (e: any) {
     console.error("[scan-receipt] form parse failed", e)
     return NextResponse.json({ error: "Bad form data" }, { status: 400 })
+  }
+
+  // Fair use (lib/usage.ts): Payroll 200 and Suite 500 receipts a month. At
+  // the limit the receipt is not read, and the worker types the amount in;
+  // the photo itself is still saved with the expense.
+  const usageSvc = await createServiceClient()
+  const metered = await meteredCompany(usageSvc, installer.companyId)
+  if (metered && meteredFor(metered)) {
+    const allowed = await usageCheck(usageSvc, metered, "receipt_scans", 1)
+    if (!allowed.ok) {
+      return NextResponse.json({ success: true, scan: emptyScan(allowed.message), limit: { code: allowed.code, message: allowed.message } })
+    }
+    await recordUsage(usageSvc, metered, "receipt_scans", 1)
   }
 
   try {

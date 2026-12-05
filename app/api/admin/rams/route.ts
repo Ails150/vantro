@@ -10,6 +10,7 @@
 // question this table exists to answer and a revision must not rewrite history.
 
 import { NextResponse } from "next/server"
+import { meteredCompany, record as recordUsage } from "@/lib/usage"
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3"
 import { createClient, createServiceClient } from "@/lib/supabase/server"
 import { recordFileHash, sha256Hex } from "@/lib/evidence"
@@ -162,6 +163,12 @@ export async function POST(request: Request) {
 
   const bytes = Buffer.from(await file.arrayBuffer())
   const sha = sha256Hex(bytes)
+  // Counted, never refused: a method statement is a legal document the crew
+  // must be able to sign (lib/usage.ts).
+  {
+    const metered = await meteredCompany(service, me.company_id)
+    if (metered) await recordUsage(service, metered, "storage_bytes", bytes.length)
+  }
 
   const { CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_R2_ACCESS_KEY_ID, CLOUDFLARE_R2_SECRET_ACCESS_KEY } = process.env
   const publicBase = (process.env.CLOUDFLARE_R2_PUBLIC_URL || "").replace(/\/$/, "")

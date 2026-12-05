@@ -5,6 +5,10 @@ import { planForPriceId } from '@/lib/billing'
 import { generateSlug, getInitials } from '@/lib/provisioning'
 import { acceptanceColumns } from '@/lib/legal'
 import { LIMITS, getClientIp, rateLimit, rateLimitedResponse } from '@/lib/rate-limit'
+import { pilotOn } from '@/lib/pilot'
+import { sendMagicLink } from '@/lib/magic-link'
+import { deletionDate } from '@/lib/access'
+import { paymentFailedEmail, sendBillingEmail, subscriptionEndedEmail } from '@/lib/billing-email'
 
 function getStripe(): Stripe {
   const key = process.env.STRIPE_SECRET_KEY
@@ -50,6 +54,21 @@ export async function POST(request: Request) {
       case 'checkout.session.completed': {
         const session = event.data.object as Stripe.Checkout.Session
         const meta = session.metadata || {}
+        // A fair-use add-on (lib/usage.ts), paid once. Recorded once per
+        // session: Stripe may deliver this event more than once.
+        if (meta.addon_kind && meta.company_id) {
+          if (session.payment_status === 'paid') {
+            const { error: addonErr } = await service.from('company_addons').upsert({
+              company_id: meta.company_id,
+              kind: meta.addon_kind,
+              period: meta.addon_period || 'total',
+              quantity: 1,
+              stripe_checkout_session_id: session.id,
+            }, { onConflict: 'stripe_checkout_session_id', ignoreDuplicates: true })
+            if (addonErr) console.error('[webhook] add-on record failed:', addonErr.message)
+          }
+          break
+        }
         const authUserId = meta.auth_user_id
         const companyName = meta.company_name
         const plan = meta.plan
@@ -87,7 +106,14 @@ export async function POST(request: Request) {
           : {}
         if (!acceptedAt) console.warn('[webhook] no terms acceptance in checkout metadata for', companyName)
 
-        const { data: company, error: compErr } = await service.from('companies').insert({ name: companyName, slug, plan, installer_limit: parseInt(meta.installer_limit || '40', 10), stripe_customer_id: customerId, stripe_subscription_id: subscriptionId, subscription_status: 'trialing', default_schedule: defaultSchedule, ai_audit_enabled: true, ai_audit_trial_ends_at: trialEndsAt, trial_ends_at: trialEndsAt, ...acceptance }).select('id').single()
+        // Paid-only sign-up (lib/pilot.ts paidOnlyBilling): the card was charged
+        // at checkout, there is no trial, and the company is simply active.
+        // No worker limit on any plan: null is "unlimited" everywhere it is read.
+        const paidOnly = meta.paid_only === '1'
+        const billingCols = paidOnly
+          ? { subscription_status: 'active', ai_audit_enabled: plan === 'suite', installer_limit: null }
+          : { subscription_status: 'trialing', ai_audit_enabled: true, ai_audit_trial_ends_at: trialEndsAt, trial_ends_at: trialEndsAt }
+        const { data: company, error: compErr } = await service.from('companies').insert({ name: companyName, slug, plan, installer_limit: parseInt(meta.installer_limit || '40', 10), stripe_customer_id: customerId, stripe_subscription_id: subscriptionId, default_schedule: defaultSchedule, ...billingCols, ...acceptance }).select('id').single()
         if (compErr || !company) { console.error('[webhook] company insert failed:', compErr); break }
         const { data: adminUser, error: userErr } = await service.from('users').insert({ company_id: company.id, auth_user_id: authUserId, email: adminEmail, name: adminName, initials: getInitials(adminName), role: 'admin', is_active: true }).select('id').single()
         if (userErr) { await service.from('companies').delete().eq('id', company.id); console.error('[webhook] user insert failed:', userErr); break }
@@ -96,6 +122,13 @@ export async function POST(request: Request) {
         if (acceptedAt && adminUser?.id) {
           const { error: linkErr } = await service.from('companies').update({ dpa_accepted_by_user_id: adminUser.id }).eq('id', company.id)
           if (linkErr) console.error('[webhook] acceptance user link failed:', linkErr)
+        }
+        // Paid-only sign-up has no password: the way in is a link, sent once
+        // the company exists. Not fatal -- the login page sends a fresh one.
+        if (paidOnly) {
+          const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://app.getvantro.com'
+          const sent = await sendMagicLink(service, adminEmail, appUrl)
+          if (!sent.ok) console.error('[webhook] sign-in link failed:', sent.detail)
         }
         console.log('[webhook] provisioned company', company.id)
         break
@@ -147,6 +180,21 @@ export async function POST(request: Request) {
         // retention window is applied by the nightly job, which is what lets
         // Billing promise that cancelling keeps your data.
         const sub = event.data.object as Stripe.Subscription
+        // Paid-only companies (lib/access.ts) do not drop to a Free plan,
+        // because there is none: they keep their plan and become read-only,
+        // with every record kept and downloadable.
+        const { data: ending } = await service.from('companies').select('id, name, slug').eq('stripe_subscription_id', sub.id).maybeSingle()
+        if (ending && pilotOn('paidOnlyBilling', ending)) {
+          const { error: endErr } = await service.from('companies').update({
+            subscription_status: 'cancelled',
+            cancelled_at: new Date().toISOString(),
+            ai_audit_enabled: false,
+          }).eq('id', ending.id)
+          if (endErr) console.error('[webhook] cancel (paid-only) failed:', endErr.message)
+          await sendBillingEmail(service, ending.id, subscriptionEndedEmail(ending.name, deletionDate({ cancelled_at: new Date().toISOString() })))
+          console.log('[webhook] subscription ended, company read-only:', sub.id)
+          break
+        }
         await service.from('companies').update({
           plan: 'free',
           subscription_status: 'cancelled',
@@ -159,6 +207,15 @@ export async function POST(request: Request) {
       case 'invoice.payment_failed': {
         const invoice = event.data.object as Stripe.Invoice
         await service.from('companies').update({ subscription_status: 'past_due' }).eq('stripe_customer_id', invoice.customer as string)
+        // Tell the admins, once per failed invoice: Stripe sends this event
+        // again on every retry, and four identical emails read as panic.
+        const { data: failing } = await service.from('companies').select('id, name, slug').eq('stripe_customer_id', invoice.customer as string).maybeSingle()
+        if (failing && pilotOn('paidOnlyBilling', failing) && (invoice.attempt_count ?? 1) <= 1) {
+          const amount = typeof invoice.amount_due === 'number'
+            ? new Intl.NumberFormat('en-GB', { style: 'currency', currency: (invoice.currency || 'gbp').toUpperCase() }).format(invoice.amount_due / 100)
+            : null
+          await sendBillingEmail(service, failing.id, paymentFailedEmail(failing.name, amount))
+        }
         break
       }
       case 'invoice.payment_succeeded': {

@@ -22,15 +22,43 @@ export type PilotFeature =
   | "walkthroughBeforeWork"
   /** A finished checklist can be sent to the client to sign off on their phone. */
   | "clientStageSignoff"
+  /**
+   * Paid plans only: no Free plan, no trial. A company without a live
+   * subscription must subscribe; a failed card gets an email and an "update
+   * card" button; a cancelled company is read-only with export until deletion.
+   */
+  | "paidOnlyBilling"
 
 const PILOT_SLUGS: Record<PilotFeature, readonly string[]> = {
   variationRegisterSignature: [DEMO_SLUG],
   walkthroughBeforeWork: [DEMO_SLUG],
   clientStageSignoff: [DEMO_SLUG],
+  paidOnlyBilling: [DEMO_SLUG],
+}
+
+/**
+ * Features that also have a switch for everyone at once, used where there is
+ * no company yet to ask (sign-up) and for turning a pilot on everywhere on
+ * launch day. Off unless the environment says otherwise; production does not
+ * set these until the owner says yes.
+ */
+const GLOBAL_SWITCH: Partial<Record<PilotFeature, string>> = {
+  paidOnlyBilling: "VANTRO_PAID_ONLY",
+}
+
+/** True if the feature is switched on for everyone in this environment. */
+export function pilotOnEverywhere(feature: PilotFeature): boolean {
+  // Spelled out for the browser: Next inlines NEXT_PUBLIC_ variables only where
+  // they are written literally, so a dynamic process.env[name] reads nothing in
+  // client components. Launch day sets both names.
+  if (feature === "paidOnlyBilling" && process.env.NEXT_PUBLIC_VANTRO_PAID_ONLY === "1") return true
+  const name = GLOBAL_SWITCH[feature]
+  return !!name && process.env[name] === "1"
 }
 
 /** True if this company has the pilot feature. A company with no slug never does. */
 export function pilotOn(feature: PilotFeature, company: { slug?: string | null } | null | undefined): boolean {
+  if (pilotOnEverywhere(feature)) return true
   const slug = company?.slug
   if (!slug) return false
   return PILOT_SLUGS[feature].includes(slug)

@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server"
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3"
+import { createServiceClient } from "@/lib/supabase/server"
+import { check as usageCheck, meteredCompany, meteredFor, record as recordUsage } from "@/lib/usage"
+import { toPlan } from "@/lib/plan"
 import { verifyActiveFieldToken } from "@/lib/auth"
 import { checkRateLimit } from "@/lib/rate-limit"
 import { recordFileHash, sha256Hex } from "@/lib/evidence"
@@ -53,6 +56,22 @@ export async function POST(request: Request) {
     const check = checkUpload(file.type, file.size)
     if (!check.ok) return NextResponse.json({ error: check.error }, { status: check.status })
 
+    // Fair use (lib/usage.ts), before a byte is stored. Diary, QA and defect
+    // photos and video are Full Suite; Payroll's only photos are receipts,
+    // which go through the expenses route instead.
+    const svc = await createServiceClient()
+    const company = await meteredCompany(svc, installer.companyId)
+    if (company && meteredFor(company)) {
+      if (toPlan(company.plan) !== "suite") {
+        return NextResponse.json(
+          { error: "Photos and video are part of Full Suite. An admin can change plan under Settings > Billing.", code: "not_on_plan" },
+          { status: 403 },
+        )
+      }
+      const room = await usageCheck(svc, company, "storage_bytes", file.size)
+      if (!room.ok) return NextResponse.json({ error: room.message, code: room.code }, { status: room.status })
+    }
+
     const path = uploadKey(installer.companyId, check.contentType, suggested)
 
     const arrayBuffer = await file.arrayBuffer()
@@ -82,6 +101,8 @@ export async function POST(request: Request) {
       sha256,
       hashedBy: installer.userId,
     })
+
+    if (company) await recordUsage(svc, company, "storage_bytes", buffer.length)
 
     const url = `${process.env.CLOUDFLARE_R2_PUBLIC_URL}/${path}`
     return NextResponse.json({ url, path, sha256 })

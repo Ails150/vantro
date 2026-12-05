@@ -15,6 +15,7 @@
 // their estimate, and both are shown side by side.
 
 import { NextResponse } from "next/server"
+import { meteredCompany, record as recordUsage } from "@/lib/usage"
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3"
 import { createServiceClient } from "@/lib/supabase/server"
 import { verifyActiveFieldToken } from "@/lib/auth"
@@ -154,6 +155,14 @@ export async function POST(request: Request) {
 
   const photoUrls: string[] = []
   const photoPaths: string[] = []
+
+  // Counted against storage, never refused for it: a variation photo is the
+  // evidence for money owed, and losing it to a storage limit would cost the
+  // company more than the space (lib/usage.ts).
+  {
+    const metered = await meteredCompany(service, installer.companyId)
+    if (metered) await recordUsage(service, metered, "storage_bytes", prepared.reduce((n, p) => n + p.bytes.length, 0))
+  }
 
   if (prepared.length > 0) {
     const { CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_R2_ACCESS_KEY_ID, CLOUDFLARE_R2_SECRET_ACCESS_KEY } = process.env

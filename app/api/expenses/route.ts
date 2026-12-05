@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { check as usageCheck, meteredCompany, meteredFor, record as recordUsage } from "@/lib/usage"
 import crypto from "crypto"
 import { createServiceClient } from "@/lib/supabase/server"
 import { verifyActiveFieldToken } from "@/lib/auth"
@@ -105,6 +106,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, duplicate: true, expense: duplicate })
     }
 
+    // Fair use (lib/usage.ts): a receipt photo counts against storage.
+    const metered = await meteredCompany(service, installer.companyId)
+    if (metered && meteredFor(metered)) {
+      const room = await usageCheck(service, metered, "storage_bytes", fileBuffer.length)
+      if (!room.ok) return NextResponse.json({ error: room.message, code: room.code }, { status: room.status })
+    }
+
     // Upload to R2 only once we know this is a new receipt.
     const uploaded = await uploadReceipt({
       companyId: installer.companyId,
@@ -119,6 +127,8 @@ export async function POST(request: Request) {
     // reader can check the archived image against what was submitted rather
     // than trusting the URL. Expenses is the one place a file hash already
     // existed; it was just never kept.
+    if (metered) await recordUsage(service, metered, "storage_bytes", fileBuffer.length)
+
     await recordFileHash({
       companyId: installer.companyId,
       storagePath: uploaded.key,

@@ -110,7 +110,7 @@ test.describe("the links the checkbox points at", () => {
 })
 
 test.describe("the signup page", () => {
-  const src = fs.readFileSync(path.join(ROOT, "app", "signup", "page.tsx"), "utf8")
+  const src = fs.readFileSync(path.join(ROOT, "app", "signup", "SignupForm.tsx"), "utf8")
 
   test("starts unticked", () => {
     // A pre-ticked box is not agreement -- UK GDPR recital 32 -- and a signup

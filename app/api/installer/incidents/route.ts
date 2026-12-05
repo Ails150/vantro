@@ -9,6 +9,7 @@
 // miss that does not get reported, and the whole value of the record is volume.
 
 import { NextResponse } from "next/server"
+import { meteredCompany, record as recordUsage } from "@/lib/usage"
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3"
 import { createServiceClient } from "@/lib/supabase/server"
 import { verifyActiveFieldToken } from "@/lib/auth"
@@ -140,6 +141,12 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Each photo must be under 10MB" }, { status: 400 })
       }
       const bytes = Buffer.from(await photo.arrayBuffer())
+      // Counted, never refused: an incident report is a safety record and must
+      // always go in, whatever the storage allowance says (lib/usage.ts).
+      {
+        const metered = await meteredCompany(service, installer.companyId)
+        if (metered) await recordUsage(service, metered, "storage_bytes", bytes.length)
+      }
       const sha = sha256Hex(bytes)
       const ext = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : mime.includes("hei") ? "heic" : "jpg"
       const key = `incidents/${installer.companyId}/${jobId}/${sha.slice(0, 16)}.${ext}`

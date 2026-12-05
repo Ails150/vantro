@@ -6,55 +6,8 @@ import { PLANS } from '@/lib/billing'
 import type { Plan } from '@/lib/plan'
 import { generateSlug, getInitials, defaultSchedule as makeDefaultSchedule, companyNameFromEmail } from '@/lib/provisioning'
 import { acceptanceColumns } from '@/lib/legal'
-
-/**
- * Email a one-tap sign-in link.
- *
- * generateLink only mints the URL -- Supabase does not send it when called
- * through the admin API -- so it goes out through Resend like every other
- * email the product sends, and looks like one.
- */
-async function sendMagicLink(
-  service: any,
-  email: string,
-  appUrl: string,
-): Promise<{ ok: boolean; detail?: string }> {
-  const { data, error } = await service.auth.admin.generateLink({
-    type: 'magiclink',
-    email,
-    options: { redirectTo: `${appUrl}/auth/callback?next=/admin` },
-  })
-  const link = data?.properties?.action_link
-  if (error || !link) return { ok: false, detail: error?.message || 'no action link' }
-
-  const key = process.env.RESEND_API_KEY
-  if (!key) return { ok: false, detail: 'RESEND_API_KEY is not set' }
-
-  try {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: 'Vantro <noreply@getvantro.com>',
-        to: email,
-        subject: 'Your Vantro sign-in link',
-        html: `<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">
-          <div style="background:#00C896;width:40px;height:40px;border-radius:8px;text-align:center;line-height:40px;margin-bottom:24px">
-            <span style="color:#07100D;font-weight:800;font-size:1rem">V</span>
-          </div>
-          <h2 style="color:#0A1A14;font-size:1.4rem;margin-bottom:12px">Your account is ready</h2>
-          <p style="color:#4A6158;line-height:1.6;margin-bottom:24px">Tap the button to sign in. There is no password to set.</p>
-          <a href="${link}" style="display:inline-block;background:#00C896;color:#07100D;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:700">Sign in to Vantro</a>
-          <p style="color:#888;font-size:12px;margin-top:24px">This link expires in one hour. Request a new one from the sign-in page at any time.</p>
-        </div>`,
-      }),
-    })
-    if (!res.ok) return { ok: false, detail: `resend ${res.status}` }
-    return { ok: true }
-  } catch (err: any) {
-    return { ok: false, detail: err?.message || String(err) }
-  }
-}
+import { sendMagicLink } from '@/lib/magic-link'
+import { pilotOnEverywhere } from '@/lib/pilot'
 
 function getStripe(): Stripe {
   const key = process.env.STRIPE_SECRET_KEY
@@ -96,6 +49,27 @@ export async function POST(request: Request) {
 
   const { email, password, companyName, yourName, teamSize, plan, acceptedTerms } = body
   const isFree = (plan as Plan) === 'free'
+
+  // Paid only (lib/pilot.ts paidOnlyBilling, switched on for everyone by
+  // VANTRO_PAID_ONLY=1): no Free plan, no trial, the card is charged at
+  // checkout. Sign-in is still a magic link, so there is no password, and
+  // there is no headcount because there is no worker limit.
+  const paidOnly = pilotOnEverywhere('paidOnlyBilling')
+  if (paidOnly) {
+    if (isFree || !PLANS[plan as Plan]) {
+      return NextResponse.json({ error: 'Choose Payroll or Suite to sign up' }, { status: 400 })
+    }
+    if (acceptedTerms !== true) {
+      return NextResponse.json({ error: 'Please accept the Terms of Service and the Data Processing Agreement' }, { status: 400 })
+    }
+    if (!email?.trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(email).trim())) {
+      return NextResponse.json({ error: 'Enter a valid work email' }, { status: 400 })
+    }
+    if (!companyName?.trim()) {
+      return NextResponse.json({ error: 'Company name is required' }, { status: 400 })
+    }
+    return paidOnlySignup(String(email).trim().toLowerCase(), String(companyName).trim(), plan as Plan)
+  }
 
   // Checked here, not only in the browser.
   //
@@ -340,5 +314,65 @@ export async function POST(request: Request) {
       error: 'Could not start payment',
       detail: err?.message || String(err),
     }, { status: 500 })
+  }
+}
+
+
+/**
+ * Paid-only sign-up: an auth user with no password, then a Stripe Checkout
+ * that charges today. The company is created by the webhook once the payment
+ * succeeds (checkout.session.completed with paid_only=1), and the webhook sends
+ * the sign-in link. Abandon the checkout and nothing but an unused auth user
+ * exists, which is deleted here if checkout cannot even start.
+ */
+async function paidOnlySignup(email: string, companyName: string, plan: Plan) {
+  const tier = PLANS[plan]
+  if (!tier.priceId) {
+    console.error('[signup] paid-only: no Stripe price for', plan)
+    return NextResponse.json({ error: `${tier.name} cannot be bought yet. Nothing has been charged. Please try again later.` }, { status: 503 })
+  }
+  const service = await createServiceClient()
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://app.getvantro.com'
+  const adminName = email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\w/g, (c: string) => c.toUpperCase()).trim() || 'Admin'
+
+  const { data: authData, error: authError } = await service.auth.admin.createUser({
+    email,
+    email_confirm: true,
+    user_metadata: { full_name: adminName, company_name: companyName, pending_plan: plan },
+  })
+  if (authError || !authData?.user) {
+    if (authError?.message?.toLowerCase().includes('already')) {
+      return NextResponse.json({ error: 'An account with this email already exists', detail: 'Sign in instead, or use a different email' }, { status: 409 })
+    }
+    console.error('[signup] paid-only auth user failed:', authError?.message)
+    return NextResponse.json({ error: 'Could not create your account. Nothing has been charged. Please try again.' }, { status: 500 })
+  }
+  const authUserId = authData.user.id
+
+  try {
+    const meta = {
+      auth_user_id: authUserId,
+      company_name: companyName,
+      admin_name: adminName,
+      plan,
+      paid_only: '1',
+      accepted_terms_at: new Date().toISOString(),
+      accepted_terms_by: adminName,
+    }
+    const session = await getStripe().checkout.sessions.create({
+      mode: 'subscription',
+      payment_method_types: ['card'],
+      customer_email: email,
+      line_items: [{ price: tier.priceId, quantity: 1 }],
+      subscription_data: { metadata: { auth_user_id: authUserId, company_name: companyName, plan, paid_only: '1' } },
+      success_url: `${appUrl}/signup/success?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${appUrl}/signup?cancelled=true`,
+      metadata: meta,
+    })
+    return NextResponse.json({ checkoutUrl: session.url, sessionId: session.id })
+  } catch (err: any) {
+    await service.auth.admin.deleteUser(authUserId).catch(() => {})
+    console.error('[signup] paid-only checkout failed:', err?.message || err)
+    return NextResponse.json({ error: 'Payment could not be started. Nothing has been charged. Please try again.' }, { status: 500 })
   }
 }

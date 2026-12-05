@@ -4,6 +4,9 @@ import { schemeFeatureEnabled } from '@/lib/schemes/driver'
 import { createClient, createServiceClient } from '@/lib/supabase/server'
 import AdminDashboard from '@/components/admin/AdminDashboard'
 import SupportBanner from '@/components/support/SupportBanner'
+import AccessGate from '@/components/billing/AccessGate'
+import { accessFor, deletionDate } from '@/lib/access'
+import { bannerText, meteredFor, usageSummary } from '@/lib/usage'
 import { getCallerContext } from '@/lib/company-context'
 import { getSupportContacts } from '@/lib/support'
 import { assuranceLevelFromToken, hasVerifiedFactor, mfaOutcome } from '@/lib/mfa'
@@ -145,7 +148,16 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   // Trial/subscription check
   // paywall_overlay_v1
   let trialExpiredAndUnpaid = false
-  if (company && !ctx.isSupport && toPlan(company.plan) !== 'free') {
+  // Paid-only companies (lib/access.ts) get AccessGate instead of the trial
+  // paywall: there is no trial to have expired.
+  const access = accessFor(company)
+  // Fair use (lib/usage.ts): a line on the dashboard at 80% and 100%. Only for
+  // metered companies, so nobody else pays for the lookup.
+  const usageBanner = company && !ctx.isSupport && meteredFor(company)
+    ? bannerText(await usageSummary(service, company))
+    : null
+  const deleteOn = deletionDate(company)
+  if (access === 'legacy' && company && !ctx.isSupport && toPlan(company.plan) !== 'free') {
     // Free is free indefinitely, so it can never be behind this paywall.
     //
     // Without that guard it would be. The paywall fires on an expired
@@ -165,6 +177,19 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   return (
     <>
       {ctx.isSupport && <SupportBanner companyName={company?.name || 'this company'} />}
+      {!ctx.isSupport && (
+        <AccessGate
+          access={access}
+          isOwner={ctx.role === 'admin' || ctx.role === 'superadmin'}
+          companyName={company?.name}
+          deleteOn={deleteOn ? deleteOn.toISOString() : null}
+        />
+      )}
+      {usageBanner && (
+        <div role="status" className={`w-full border-b px-4 py-3 text-sm text-gray-900 ${usageBanner.level === 'full' ? 'bg-red-50 border-red-200' : 'bg-amber-50 border-amber-200'}`}>
+          <div className="max-w-6xl mx-auto">{usageBanner.text}</div>
+        </div>
+      )}
       <AdminDashboard
         user={user}
         userData={userData}

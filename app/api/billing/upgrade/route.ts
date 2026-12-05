@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient, createServiceClient } from '@/lib/supabase/server'
 import Stripe from 'stripe'
 import { purchasable, PLANS } from '@/lib/billing'
+import { pilotOn } from '@/lib/pilot'
 import type { Plan } from '@/lib/plan'
 
 function getStripe(): Stripe {
@@ -46,10 +47,24 @@ export async function POST(request: Request) {
 
   const { data: company } = await service
     .from('companies')
-    .select('id, plan, stripe_subscription_id, stripe_customer_id, subscription_status')
+    .select('id, slug, plan, stripe_subscription_id, stripe_customer_id, subscription_status')
     .eq('id', userData.company_id)
     .single()
   if (!company) return NextResponse.json({ error: 'Company not found' }, { status: 404 })
+
+  // A company whose card failed already HAS a subscription. Opening a new
+  // Checkout here started a second one, and two charges once the card was
+  // fixed. The answer is to fix the card on the subscription that exists.
+  if (
+    pilotOn('paidOnlyBilling', company) &&
+    company.stripe_subscription_id &&
+    ['past_due', 'unpaid', 'incomplete'].includes(String(company.subscription_status))
+  ) {
+    return NextResponse.json(
+      { error: 'Your last payment did not go through. Update your card to carry on; you will not be charged twice.', updateCard: true },
+      { status: 409 },
+    )
+  }
 
   const newTier = PLANS[newPlan]
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://app.getvantro.com'

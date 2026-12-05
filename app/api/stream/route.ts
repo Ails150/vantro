@@ -4,6 +4,7 @@ import { getClientIp, rateLimit, rateLimitedResponse } from "@/lib/rate-limit"
 import { bearerToken, tokenBucketId } from "@/lib/installer-rate-limit"
 import { getCallerContext } from "@/lib/company-context"
 import { createServiceClient } from "@/lib/supabase/server"
+import { check, meteredCompany, meteredFor } from "@/lib/usage"
 
 const CF_ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID
 const CF_STREAM_TOKEN = process.env.CLOUDFLARE_STREAM_TOKEN
@@ -35,6 +36,14 @@ export async function POST(request: Request) {
   const installer = await verifyActiveFieldToken(request)
   if (!installer) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
+  // Fair use, before the file is read (lib/usage.ts).
+  const svc = await createServiceClient()
+  const metered = await meteredCompany(svc, installer.companyId)
+  if (metered && meteredFor(metered)) {
+    const allowed = await check(svc, metered, "video_seconds", 1)
+    if (!allowed.ok) return NextResponse.json({ error: allowed.message, code: allowed.code }, { status: allowed.status })
+  }
+
   try {
     const formData = await request.formData()
     const file = formData.get("file") as File
@@ -59,6 +68,14 @@ export async function POST(request: Request) {
     }
 
     const video = data.result
+    // Tag it with the company so its minutes count (lib/usage.ts). Best effort.
+    if (metered && meteredFor(metered)) {
+      await fetch(`https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/stream/${video.uid}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${CF_STREAM_TOKEN}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ creator: metered.id }),
+      }).catch(() => {})
+    }
     return NextResponse.json({
       uid: video.uid,
       playbackUrl: `https://customer-6416opuz33lyk78q.cloudflarestream.com/${video.uid}/manifest/video.m3u8`,

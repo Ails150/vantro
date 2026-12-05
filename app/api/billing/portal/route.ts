@@ -24,7 +24,9 @@ export async function POST() {
     .select('company_id, role')
     .eq('auth_user_id', user.id)
     .single()
-  if (!userData || userData.role !== 'admin') {
+  // Owners too: a superadmin is the company's owner, and was being refused
+  // the one screen that fixes a failed card.
+  if (!userData || !['admin', 'superadmin'].includes(userData.role)) {
     return NextResponse.json({ error: 'Only admins can manage billing' }, { status: 403 })
   }
 

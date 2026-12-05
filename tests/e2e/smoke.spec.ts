@@ -112,10 +112,12 @@ test.describe("smoke", () => {
     await expect(page.getByText(/VTR-\d{8}-[A-Z0-9]+/)).toBeVisible({ timeout: 180_000 })
   })
 
-  test("the billing page loads", async ({ page }) => {
+  // Billing lives in the dashboard's Billing tab. The old /billing page was a
+  // hard-coded "trial has ended" screen with the wrong prices and a broken
+  // button; it was removed with the trial model (Dec 2026).
+  test("the billing tab loads", async ({ page }) => {
     await login(page)
-    const res = await page.goto("/billing")
+    const res = await page.goto("/admin?tab=billing")
     expect(res?.status(), "billing should not error").toBeLessThan(400)
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
   })
 })

@@ -1,0 +1,125 @@
+import { test, expect } from "@playwright/test"
+import { createHmac } from "crypto"
+import { accessFor, canWrite, deletionDate, writeAlwaysAllowed } from "../../lib/access"
+import { fieldTokenCompany, gateApplies } from "../../lib/billing-gate"
+import { check, PLAN_LIMITS, periodFor, resetsOn, bannerText } from "../../lib/usage"
+
+const DEMO = "northbridge-glazing-demo"
+const co = (o: any) => ({ id: "c1", slug: DEMO, ...o })
+
+test.describe("access", () => {
+  test("pilot company: status decides access", () => {
+    expect(accessFor(co({ subscription_status: "active" }))).toBe("active")
+    expect(accessFor(co({ subscription_status: "past_due" }))).toBe("payment_failed")
+    expect(accessFor(co({ subscription_status: "cancelled" }))).toBe("cancelled")
+    expect(accessFor(co({ subscription_status: "unpaid" }))).toBe("cancelled")
+    expect(accessFor(co({ subscription_status: "pending_card" }))).toBe("needs_subscription")
+    expect(accessFor(co({ subscription_status: "trialing" }))).toBe("needs_subscription")
+  })
+  test("every other company is untouched", () => {
+    for (const s of ["active", "cancelled", "trialing", null]) {
+      expect(accessFor({ id: "x", slug: "apexify", subscription_status: s } as any)).toBe("legacy")
+    }
+  })
+  test("only cancelled and unsubscribed are refused writes; a failed card still works", () => {
+    expect(canWrite("active")).toBe(true)
+    expect(canWrite("payment_failed")).toBe(true)
+    expect(canWrite("legacy")).toBe(true)
+    expect(canWrite("cancelled")).toBe(false)
+    expect(canWrite("needs_subscription")).toBe(false)
+  })
+  test("no deletion date until a retention period is chosen", () => {
+    expect(deletionDate(co({ subscription_status: "cancelled", cancelled_at: "2026-12-01T00:00:00Z" }))).toBeNull()
+    const d = deletionDate(co({ subscription_status: "cancelled", cancelled_at: "2026-12-01T00:00:00Z" }), 30)
+    expect(d?.toISOString().slice(0, 10)).toBe("2026-12-31")
+  })
+  test("a locked company can still pay, export, sign in and erase", () => {
+    for (const p of ["/api/billing/upgrade", "/api/billing/portal", "/api/admin/team/export", "/api/installer/auth", "/api/account/delete"]) {
+      expect(writeAlwaysAllowed(p)).toBe(true)
+    }
+    for (const p of ["/api/signin", "/api/diary", "/api/upload", "/api/admin/jobs"]) {
+      expect(writeAlwaysAllowed(p)).toBe(false)
+    }
+  })
+})
+
+test.describe("billing gate", () => {
+  test("reads are never gated", () => {
+    expect(gateApplies("GET", "/api/diary")).toBe(false)
+    expect(gateApplies("HEAD", "/api/diary")).toBe(false)
+    expect(gateApplies("POST", "/api/diary")).toBe(true)
+    expect(gateApplies("POST", "/admin")).toBe(false)
+    expect(gateApplies("POST", "/api/billing/portal")).toBe(false)
+  })
+  const b64 = (o: any) => Buffer.from(JSON.stringify(o)).toString("base64url")
+  const sign = (payload: any, secret: string, alg = "HS256") => {
+    const head = b64({ alg, typ: "JWT" }), body = b64(payload)
+    return `${head}.${body}.${createHmac("sha256", secret).update(`${head}.${body}`).digest("base64url")}`
+  }
+  test("a genuine field token gives its company", async () => {
+    expect(await fieldTokenCompany(sign({ companyId: "c9", exp: Date.now() / 1000 + 60 }, "s3cret"), "s3cret")).toBe("c9")
+  })
+  test("forged, expired or other-algorithm tokens give nothing", async () => {
+    expect(await fieldTokenCompany(sign({ companyId: "c9" }, "wrong"), "s3cret")).toBeNull()
+    expect(await fieldTokenCompany(sign({ companyId: "c9", exp: 1 }, "s3cret"), "s3cret")).toBeNull()
+    expect(await fieldTokenCompany(sign({ companyId: "c9" }, "s3cret", "none"), "s3cret")).toBeNull()
+    expect(await fieldTokenCompany("not.a.token", "s3cret")).toBeNull()
+  })
+})
+
+/** Enough of the Supabase client for lib/usage.ts: one ledger value, no add-ons. */
+function fakeService(amount: number) {
+  const chain: any = {
+    select: () => chain, eq: () => chain, in: () => chain,
+    maybeSingle: async () => ({ data: { amount } }),
+    then: (r: any) => r({ data: [] }),
+  }
+  return { from: () => chain, rpc: async () => ({ data: 1 }) }
+}
+
+test.describe("fair use", () => {
+  const NOW = new Date("2026-12-15T12:00:00Z")
+  test("the approved numbers", () => {
+    expect(PLAN_LIMITS.suite.video_seconds).toBe(600 * 60)
+    expect(PLAN_LIMITS.suite.clipMaxSeconds).toBe(180)
+    expect(PLAN_LIMITS.suite.storage_bytes).toBe(100e9)
+    expect(PLAN_LIMITS.suite.receipt_scans).toBe(500)
+    expect(PLAN_LIMITS.suite.audit_narratives).toBe(50)
+    expect(PLAN_LIMITS.suite.ai_diary).toBe(3000)
+    expect(PLAN_LIMITS.payroll.receipt_scans).toBe(200)
+    expect(PLAN_LIMITS.payroll.video_seconds).toBe(0)
+    expect(PLAN_LIMITS.payroll.audit_narratives).toBe(0)
+  })
+  test("monthly metrics reset; storage does not", () => {
+    expect(periodFor("receipt_scans", NOW)).toBe("2026-12")
+    expect(periodFor("storage_bytes", NOW)).toBe("total")
+    expect(resetsOn(NOW).toISOString().slice(0, 10)).toBe("2027-01-01")
+  })
+  test("under the limit is allowed, at it is refused with a plain message", async () => {
+    const ok = await check(fakeService(499), co({ plan: "suite" }), "receipt_scans", 1, NOW)
+    expect(ok.ok).toBe(true)
+    const no = await check(fakeService(500), co({ plan: "suite" }), "receipt_scans", 1, NOW)
+    expect(no.ok).toBe(false)
+    if (!no.ok) {
+      expect(no.status).toBe(402)
+      expect(no.message).toContain("Everything already recorded is kept")
+      expect(no.message).toContain("1 January")
+      expect(no.message.toLowerCase()).not.toContain("contact")
+    }
+  })
+  test("Payroll has no video or AI summaries", async () => {
+    const r = await check(fakeService(0), co({ plan: "payroll" }), "audit_narratives", 1, NOW)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.code).toBe("not_on_plan")
+  })
+  test("companies outside the pilot are never limited", async () => {
+    const r = await check(fakeService(1e12), { id: "x", slug: "apexify", plan: "suite" }, "storage_bytes", 1, NOW)
+    expect(r.ok).toBe(true)
+  })
+  test("banner at 80% and at 100%", () => {
+    const line = (percent: number) => ({ metric: "receipt_scans" as const, used: 0, limit: 500, percent, label: "AI receipt reading", usedText: "400 receipts", limitText: "500 receipts" })
+    expect(bannerText([line(79)], NOW)).toBeNull()
+    expect(bannerText([line(80)], NOW)?.level).toBe("warn")
+    expect(bannerText([line(100)], NOW)?.level).toBe("full")
+  })
+})

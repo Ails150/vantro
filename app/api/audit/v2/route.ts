@@ -1,3 +1,4 @@
+import { check as usageCheck, meteredFor, record as recordUsage } from "@/lib/usage"
 import { NextResponse } from "next/server"
 import { can, toPlan } from "@/lib/plan"
 import { createClient, createServiceClient } from "@/lib/supabase/server"
@@ -277,7 +278,20 @@ export async function POST(request: Request) {
     }
   }
 
-  if (aiAuditActive && process.env.GEMINI_API_KEY && !cacheHit) {
+  // Fair use (lib/usage.ts): 50 AI summaries a month on Suite. Counted when one
+  // is actually written, not on a cache hit. At the limit the pack is still
+  // built, complete, with the standard summary instead of the AI one.
+  let aiWithinUse = true
+  let aiLimitMessage: string | null = null
+  if (aiAuditActive && process.env.GEMINI_API_KEY && !cacheHit && company) {
+    const metered = { id: companyId, slug: (company as any).slug, plan: company.plan }
+    if (meteredFor(metered)) {
+      const allowed = await usageCheck(service, metered, 'audit_narratives', 1)
+      if (!allowed.ok) { aiWithinUse = false; aiLimitMessage = allowed.message }
+      else await recordUsage(service, metered, 'audit_narratives', 1)
+    }
+  }
+  if (aiAuditActive && aiWithinUse && process.env.GEMINI_API_KEY && !cacheHit) {
     // Logs THAT the key is configured, not anything about it. The length was
     // going to the log before, which is not a leak in any practical sense --
     // but it is a line that answers a question about a credential, and the
@@ -539,6 +553,7 @@ Return only the sentence, no JSON, no quotes, no preamble.`
     // Phase 1.4: the human half of the chain of custody.
     adminLog: data.adminLog,
     aiAuditActive,
+    aiLimitMessage,
     execSummary,
     redFlags,
     aiError,

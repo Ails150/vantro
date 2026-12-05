@@ -7,6 +7,7 @@ import { isDashboardRole } from "@/lib/company-context"
 
 import { fetchAuditData } from "@/lib/audit/data"
 import { isDrawnSignature } from "@/lib/variation-document"
+import { check as usageCheck, meteredFor, record as recordUsage } from "@/lib/usage"
 import { attendanceCells } from "@/lib/audit/attendance"
 import { createPackRecord, type PackIntegrity } from "@/lib/audit/pack"
 
@@ -1239,7 +1240,18 @@ export async function GET(request: Request) {
   const aiEnabled = can(toPlan(data.company?.plan), 'aiAudit')
   let narrative = ""
   let narrativeIsAI = false
-  if (aiEnabled) {
+  // Fair use (lib/usage.ts): at the monthly limit the pack is still complete,
+  // with the templated summary instead of the AI one.
+  let aiWithinUse = true
+  if (aiEnabled && data.company) {
+    const metered = { id: companyId, slug: (data.company as any).slug, plan: data.company.plan }
+    if (meteredFor(metered)) {
+      const allowed = await usageCheck(service, metered, 'audit_narratives', 1)
+      if (!allowed.ok) aiWithinUse = false
+      else await recordUsage(service, metered, 'audit_narratives', 1)
+    }
+  }
+  if (aiEnabled && aiWithinUse) {
     const ai = await buildAINarrative(data)
     if (ai && ai.trim().length > 0) {
       narrative = ai

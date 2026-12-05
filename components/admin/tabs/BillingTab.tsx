@@ -7,6 +7,8 @@ import { PLANS, PLAN_ORDER, formatPrice } from "@/lib/billing"
 import { toPlan, atLeast, historyDays, type Plan } from "@/lib/plan"
 import { hasHumanSupport, type SupportContacts } from "@/lib/support"
 import { formatIn } from "@/lib/format-time"
+import { pilotOn } from "@/lib/pilot"
+import UsagePanel from "@/components/billing/UsagePanel"
 import { isFieldRole } from "@/lib/roles"
 import { PageTransition, PageHeader, Section, Stat } from "@/components/ui/Page"
 import { Button } from "@/components/ui/Button"
@@ -83,6 +85,10 @@ export default function BillingTab({
 
   const plan = toPlan(company?.plan)
   const retention = historyDays(plan)
+  // Paid only (lib/access.ts): no Free plan to offer or fall back to, no
+  // worker limit, and cancelling makes the company read-only, not Free.
+  const paidOnly = pilotOn("paidOnlyBilling", company)
+  const planOrder = paidOnly ? PLAN_ORDER.filter((p) => p !== "free") : PLAN_ORDER
 
   // Subscription state lives in Stripe, not in our companies row, so it is read
   // rather than assumed. A failure leaves `billing` null and every line below
@@ -142,7 +148,7 @@ export default function BillingTab({
     (m: any) => (isFieldRole(m.role) || m.role === "foreman") && m.is_active !== false
   ).length
 
-  const installerLimit: number | null = company?.installer_limit ?? null
+  const installerLimit: number | null = paidOnly ? null : (company?.installer_limit ?? null)
   const overLimit = installerLimit != null && activeWorkers > installerLimit
 
   // Trial days, renewal date and payment trouble all used to live on
@@ -206,6 +212,8 @@ export default function BillingTab({
         }
       />
 
+      {paidOnly && <UsagePanel canBuy={plan === "suite"} />}
+
       <div className="grid grid-cols-2 gap-6 border-t border-line pt-6 md:grid-cols-3">
         <Stat
           label="Plan"
@@ -260,9 +268,9 @@ export default function BillingTab({
           initial="hidden"
           animate="visible"
           variants={listVariants}
-          className="grid gap-4 md:grid-cols-3"
+          className={"grid gap-4 " + (planOrder.length === 2 ? "md:grid-cols-2" : "md:grid-cols-3")}
         >
-          {PLAN_ORDER.map((key) => {
+          {planOrder.map((key) => {
             const tier = PLANS[key]
             const isCurrent = key === plan
             // A move down is a real decision with data loss behind it (free
@@ -401,8 +409,10 @@ export default function BillingTab({
             <div className="space-y-3">
               <p className="text-sm text-ink">
                 Cancelled. {PLANS[plan].name} runs until{" "}
-                <span className="num">{formatEndDate(billing.periodEnd)}</span>, then this
-                company moves to Free. Your jobs, people and history stay where they are.
+                <span className="num">{formatEndDate(billing.periodEnd)}</span>, then{" "}
+                {paidOnly
+                  ? "Vantro becomes read-only for this company. Every record is kept and can be downloaded, and resubscribing brings everything back."
+                  : "this company moves to Free. Your jobs, people and history stay where they are."}
               </p>
               <Button
                 variant="secondary"
@@ -420,7 +430,9 @@ export default function BillingTab({
                 {[
                   "You keep " + PLANS[plan].name + " until " + formatEndDate(billing?.periodEnd) + ", the period you have already paid for.",
                   "There is no notice period and no cancellation fee.",
-                  "After that this company moves to Free. Nothing is deleted.",
+                  paidOnly
+                    ? "After that Vantro is read-only for this company: nothing new can be recorded, every record can still be opened and downloaded."
+                    : "After that this company moves to Free. Nothing is deleted.",
                   "You can undo this at any point before then.",
                 ].map((line) => (
                   <li key={line} className="flex gap-2 text-xs text-ink-muted">
@@ -453,8 +465,10 @@ export default function BillingTab({
             <div className="space-y-3">
               <p className="text-sm text-ink-muted">
                 Cancel any time. No contract, no notice period. You keep{" "}
-                {PLANS[plan].name} until the end of the period you have paid for, then this
-                company moves to Free with all of its data intact.
+                {PLANS[plan].name} until the end of the period you have paid for, then{" "}
+                {paidOnly
+                  ? "Vantro becomes read-only for this company, with every record kept and downloadable."
+                  : "this company moves to Free with all of its data intact."}
               </p>
               <Button variant="secondary" size="sm" onClick={() => setConfirmingCancel(true)}>
                 Cancel plan
