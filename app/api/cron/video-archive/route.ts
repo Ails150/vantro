@@ -17,6 +17,11 @@
 // Players go through /api/video/<uid>, which serves whichever copy exists.
 //
 // ?dryRun=1 reports what would happen and changes nothing.
+//
+// Two settings exist only for a local proof run, and are never set on Vercel:
+//   VIDEO_ARCHIVE_AGE_DAYS   a shorter age than 30 days
+//   VIDEO_ARCHIVE_COPY_ONLY  "1": copy and record, but leave Stream alone, so
+//                            the copy can be watched before anything is deleted
 
 import { NextResponse } from "next/server"
 import { createServiceClient } from "@/lib/supabase/server"
@@ -30,7 +35,11 @@ export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 export const maxDuration = 300
 
-const AGE_DAYS = 30
+const AGE_DAYS = (() => {
+  const n = Number(process.env.VIDEO_ARCHIVE_AGE_DAYS)
+  return Number.isFinite(n) && n >= 0 && process.env.VERCEL !== "1" ? n : 30
+})()
+const COPY_ONLY = process.env.VIDEO_ARCHIVE_COPY_ONLY === "1"
 const BUDGET_MS = 240_000
 
 export async function GET(request: Request) {
@@ -85,7 +94,7 @@ export async function GET(request: Request) {
           line.keptForPack++
           continue
         }
-        if (dryRun) continue
+        if (dryRun || COPY_ONLY) continue
         if (await deleteFromStream(v.uid)) {
           await service.from("video_archives").update({ stream_deleted_at: new Date().toISOString() }).eq("stream_uid", v.uid)
           line.deletedFromStream++
