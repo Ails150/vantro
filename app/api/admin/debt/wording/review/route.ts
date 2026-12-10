@@ -34,10 +34,10 @@ export async function POST(request: Request) {
     return bad("Tick \"I have reviewed this wording\" to continue.")
   }
 
-  const hash = letterWordingHash(await loadCompanyWording(service, companyId))
-  if (hash !== body.wordingSha256) {
+  const wordingDigest = letterWordingHash(await loadCompanyWording(service, companyId))
+  if (wordingDigest !== body.wordingSha256) {
     return NextResponse.json(
-      { error: "The wording has changed since you opened it. Read it again, then confirm.", code: "WORDING_CHANGED", wordingSha256: hash },
+      { error: "The wording has changed since you opened it. Read it again, then confirm.", code: "WORDING_CHANGED", wordingSha256: wordingDigest },
       { status: 409 },
     )
   }
@@ -45,7 +45,7 @@ export async function POST(request: Request) {
   const name = ctx.name || ctx.email || "Unknown"
   const { data, error } = await service.from("letter_wording_reviews").insert({
     company_id: companyId,
-    wording_sha256: hash,
+    wording_sha256: wordingDigest,
     statement: REVIEW_STATEMENT,
     reviewed_by: ctx.userId,
     reviewed_by_name: name,
@@ -59,8 +59,8 @@ export async function POST(request: Request) {
     action: "letter_wording_reviewed",
     entity_type: "letter_wording_reviews",
     entity_id: data.id,
-    details: { wordingSha256: hash },
+    details: { wordingSha256: wordingDigest },
   })
 
-  return NextResponse.json({ ok: true, reviewed: { byName: name, at: data.reviewed_at }, wordingSha256: hash })
+  return NextResponse.json({ ok: true, reviewed: { byName: name, at: data.reviewed_at }, wordingSha256: wordingDigest })
 }

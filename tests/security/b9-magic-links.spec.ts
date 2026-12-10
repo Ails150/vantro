@@ -231,9 +231,9 @@ test.describe("B9: the link is a credential", () => {
     // The email says one hour. Supabase's default OTP lifetime is what actually
     // decides, and a mail that overstates it teaches people the link is good
     // for longer than it is.
-    const src = fs.readFileSync(
-      path.join(process.cwd(), "app", "api", "signup", "initiate", "route.ts"), "utf8",
-    )
+    // The email is built in lib/magic-link.ts since 10 Dec 2026 (signup, the
+    // Forgot password link and support provisioning all send it from there).
+    const src = fs.readFileSync(path.join(process.cwd(), "lib", "magic-link.ts"), "utf8")
     expect(src).toMatch(/expires in one hour/i)
   })
 })
