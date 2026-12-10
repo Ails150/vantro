@@ -93,3 +93,13 @@ export async function deleteFromStream(uid: string): Promise<boolean> {
   const res = await api(`/${uid}`, { method: "DELETE" })
   return res.ok || res.status === 404
 }
+
+/**
+ * May anything delete a Stream copy? Not until the owner has seen the archive
+ * proof pass on Northbridge (decided 10 Dec 2026): until then the archive only
+ * copies, and day-30 deletion leaves Stream alone. Set
+ * VIDEO_ARCHIVE_DELETE_FROM_STREAM=1 on Vercel to allow it.
+ */
+export function streamDeletionAllowed(): boolean {
+  return process.env.VIDEO_ARCHIVE_DELETE_FROM_STREAM === "1"
+}

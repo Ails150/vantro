@@ -18,10 +18,10 @@
 //
 // ?dryRun=1 reports what would happen and changes nothing.
 //
-// Two settings exist only for a local proof run, and are never set on Vercel:
-//   VIDEO_ARCHIVE_AGE_DAYS   a shorter age than 30 days
-//   VIDEO_ARCHIVE_COPY_ONLY  "1": copy and record, but leave Stream alone, so
-//                            the copy can be watched before anything is deleted
+// COPY ONLY until VIDEO_ARCHIVE_DELETE_FROM_STREAM=1 (lib/stream-videos.ts):
+// step 4 is skipped, so nothing leaves Stream before the owner has seen the
+// proof pass. VIDEO_ARCHIVE_AGE_DAYS sets a shorter age for a local proof run
+// and is ignored on Vercel.
 
 import { NextResponse } from "next/server"
 import { createServiceClient } from "@/lib/supabase/server"
@@ -29,7 +29,7 @@ import { authoriseCron } from "@/lib/cron-auth"
 import { meteredFor } from "@/lib/usage"
 import { recordFileHash } from "@/lib/evidence"
 import { streamToR2 } from "@/lib/r2-stream"
-import { companyStreamVideos, deleteFromStream, issuedPackText, streamDetails, streamDownload } from "@/lib/stream-videos"
+import { companyStreamVideos, deleteFromStream, issuedPackText, streamDeletionAllowed, streamDetails, streamDownload } from "@/lib/stream-videos"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -39,7 +39,7 @@ const AGE_DAYS = (() => {
   const n = Number(process.env.VIDEO_ARCHIVE_AGE_DAYS)
   return Number.isFinite(n) && n >= 0 && process.env.VERCEL !== "1" ? n : 30
 })()
-const COPY_ONLY = process.env.VIDEO_ARCHIVE_COPY_ONLY === "1"
+const COPY_ONLY = !streamDeletionAllowed()
 const BUDGET_MS = 240_000
 
 export async function GET(request: Request) {

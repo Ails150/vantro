@@ -35,7 +35,7 @@ import { CANCELLED_REMINDER_DAYS, CANCELLED_RETENTION_DAYS, deletionDate } from 
 import { meteredFor } from "@/lib/usage"
 import { collectCompanyKeys, purgeKeys } from "@/lib/r2-purge"
 import { deletionReminderEmail, sendBillingEmail } from "@/lib/billing-email"
-import { companyStreamVideos, deleteFromStream, issuedPackText } from "@/lib/stream-videos"
+import { companyStreamVideos, deleteFromStream, issuedPackText, streamDeletionAllowed } from "@/lib/stream-videos"
 import { buildingExport } from "@/lib/export-job"
 import { anonymisePatch, tablesToDelete } from "@/lib/gdpr"
 
@@ -145,8 +145,9 @@ export async function GET(request: Request) {
     }
     // Videos still on Cloudflare Stream go too, except any in an Audit Pack
     // already issued: those stay, as the archive keeps them (video-archive).
+    // Not before the archive proof has passed (streamDeletionAllowed).
     let streamDeleted = 0
-    {
+    if (streamDeletionAllowed()) {
       const packs = await issuedPackText(service, c.id)
       for (const v of await companyStreamVideos(service, c.id)) {
         if (packs.includes(v.entityId)) continue

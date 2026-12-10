@@ -211,3 +211,20 @@ test.describe("Terms 1.1", () => {
     expect(page).not.toMatch(/classify/)
   })
 })
+
+test.describe("video archive is copy-only until the proof passes", () => {
+  test("nothing deletes a Stream copy unless VIDEO_ARCHIVE_DELETE_FROM_STREAM=1", async () => {
+    const { streamDeletionAllowed } = await import("../../lib/stream-videos")
+    const was = process.env.VIDEO_ARCHIVE_DELETE_FROM_STREAM
+    delete process.env.VIDEO_ARCHIVE_DELETE_FROM_STREAM
+    expect(streamDeletionAllowed()).toBe(false)
+    process.env.VIDEO_ARCHIVE_DELETE_FROM_STREAM = "1"
+    expect(streamDeletionAllowed()).toBe(true)
+    if (was === undefined) delete process.env.VIDEO_ARCHIVE_DELETE_FROM_STREAM; else process.env.VIDEO_ARCHIVE_DELETE_FROM_STREAM = was
+    const fs = require("fs"), path = require("path")
+    const arch = fs.readFileSync(path.join(__dirname, "../../app/api/cron/video-archive/route.ts"), "utf8")
+    const ret = fs.readFileSync(path.join(__dirname, "../../app/api/cron/cancelled-retention/route.ts"), "utf8")
+    expect(arch).toContain("const COPY_ONLY = !streamDeletionAllowed()")
+    expect(ret).toContain("if (streamDeletionAllowed()) {")
+  })
+})
