@@ -1,3 +1,4 @@
+import { authLink } from "@/lib/magic-link"
 import { NextResponse } from "next/server"
 import { createServiceClient } from "@/lib/supabase/server"
 import { PLATFORM_SENTINEL_COMPANY_ID } from "@/lib/company-context"
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
   if (linkError) return NextResponse.json({ error: linkError.message }, { status: 400 })
 
   const authUserId = linkData?.user?.id
-  const inviteUrl = linkData?.properties?.action_link
+  const inviteUrl = linkData?.properties?.hashed_token ? authLink('https://app.getvantro.com', linkData.properties.hashed_token, 'invite', '/set-password') : null
   if (!authUserId) return NextResponse.json({ error: "Could not create auth user" }, { status: 400 })
 
   // Upsert the platform support users row. company_id is NOT NULL, so we park

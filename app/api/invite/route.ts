@@ -1,3 +1,4 @@
+import { authLink } from '@/lib/magic-link'
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { LIMITS, rateLimit, rateLimitedResponse } from '@/lib/rate-limit'
@@ -77,7 +78,7 @@ export async function POST(request: Request) {
       options: { redirectTo: 'https://app.getvantro.com/auth/callback?next=/set-password' }
     })
     if (error) return NextResponse.json({ error: error.message }, { status: 400 })
-    const inviteUrl = data?.properties?.action_link
+    const inviteUrl = data?.properties?.hashed_token ? authLink('https://app.getvantro.com', data.properties.hashed_token, 'invite', '/set-password') : null
     if (!inviteUrl) return NextResponse.json({ error: 'Could not generate invite link' }, { status: 400 })
 
     await fetch('https://api.resend.com/emails', {

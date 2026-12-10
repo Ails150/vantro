@@ -8,18 +8,26 @@
  * through the admin API -- so it goes out through Resend like every other
  * email the product sends, and looks like one.
  */
+/** A link /auth/callback can verify on the server. */
+export function authLink(appUrl: string, hashedToken: string, type: 'magiclink' | 'invite' | 'recovery', next: string): string {
+  return `${appUrl}/auth/callback?token_hash=${encodeURIComponent(hashedToken)}&type=${type}&next=${encodeURIComponent(next)}`
+}
+
 export async function sendMagicLink(
   service: any,
   email: string,
   appUrl: string,
+  next = '/admin',
 ): Promise<{ ok: boolean; detail?: string }> {
-  const { data, error } = await service.auth.admin.generateLink({
-    type: 'magiclink',
-    email,
-    options: { redirectTo: `${appUrl}/auth/callback?next=/admin` },
-  })
-  const link = data?.properties?.action_link
-  if (error || !link) return { ok: false, detail: error?.message || 'no action link' }
+  const { data, error } = await service.auth.admin.generateLink({ type: 'magiclink', email })
+  const hashed = data?.properties?.hashed_token
+  if (error || !hashed) return { ok: false, detail: error?.message || 'no token' }
+  // NOT action_link. That goes through Supabase's /verify, which hands the
+  // session back in the URL #fragment; /auth/callback runs on the server,
+  // never sees a fragment, and sent every new customer to /login?error=auth
+  // asking for a password they were told they would not need (found in the
+  // live signup test, 10 Dec 2026). token_hash is verified by the callback.
+  const link = authLink(appUrl, hashed, 'magiclink', next)
 
   const key = process.env.RESEND_API_KEY
   if (!key) return { ok: false, detail: 'RESEND_API_KEY is not set' }

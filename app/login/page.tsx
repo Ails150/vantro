@@ -24,11 +24,9 @@ export default function LoginPage() {
   async function handleReset(e: React.FormEvent) {
     e.preventDefault()
     setLoading(true); setError("")
-    const supabase = createClient()
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: "https://app.getvantro.com/auth/callback?next=/reset-password"
-    })
-    if (error) { setError(error.message); setLoading(false); return }
+    // Our own route and mailer, not Supabase's (app/api/auth/email-link).
+    const res = await fetch("/api/auth/email-link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) })
+    if (!res.ok) { const d = await res.json().catch(() => ({})); setError(d.error || "Could not send the email. Try again."); setLoading(false); return }
     setResetSent(true); setLoading(false)
   }
   return (
@@ -53,7 +51,7 @@ export default function LoginPage() {
               <h1 className="text-xl font-semibold mb-2">Reset password</h1>
               <p className="text-sm text-[#4d6478] mb-6">Enter your email and we will send a reset link.</p>
               {resetSent ? (
-                <p className="text-sm text-[#00d4a0] bg-[#00d4a0]/10 border border-[#00d4a0]/20 rounded-lg px-4 py-3">Check your email for the reset link.</p>
+                <p className="text-sm text-[#00d4a0] bg-[#00d4a0]/10 border border-[#00d4a0]/20 rounded-lg px-4 py-3">Check your email for a sign-in link. It lets you choose a new password.</p>
               ) : (
                 <form onSubmit={handleReset} className="space-y-4">
                   <div>
@@ -87,7 +85,7 @@ export default function LoginPage() {
             </>
           )}
         </div>
-        <p className="text-center text-sm text-[#4d6478] mt-6">Do not have an account?{" "}<Link href="/signup" className="text-[#00d4a0] hover:text-[#00a87e] transition-colors">{pilotOnEverywhere("paidOnlyBilling") ? "Sign up" : "Start free trial"}</Link></p>
+        <p className="text-center text-sm text-[#4d6478] mt-6">Do not have an account?{" "}<Link href="/signup" className="text-[#00d4a0] hover:text-[#00a87e] transition-colors">{pilotOnEverywhere("paidOnlyBilling") ? "Sign up" : "Create an account"}</Link></p>
       </div>
     </div>
   )
