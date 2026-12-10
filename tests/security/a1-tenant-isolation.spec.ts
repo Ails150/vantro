@@ -141,7 +141,9 @@ async function callAs(
 ): Promise<{ status: number; body: string }> {
   const opts: any = {
     failOnStatusCode: false,
-    timeout: 30_000,
+    // 60 s, not 30: a cold function on a route nobody has called today can
+    // take longer than 30 s in CI, and a timeout here ends the whole sweep.
+    timeout: 60_000,
     headers: { Cookie: cookie },
   }
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
@@ -182,6 +184,10 @@ test.describe("A1: company A admin cannot reach company B through any route", ()
   })
 
   test("no route returns a company B identifier", async ({ request }) => {
+    // One request per route and method, every API route. The Debt Pack added a
+    // dozen routes (Dec 2026) and the sweep no longer fitted the project's
+    // 3-minute limit, so it stopped part way and the rest went unchecked.
+    test.setTimeout(15 * 60_000)
     // Fails rather than skips. A security suite that skips when its own setup
     // breaks reports green while testing nothing.
     expect(adminA, "could not create the tenant A admin probe").toBeTruthy()
@@ -214,6 +220,10 @@ test.describe("A1: company A admin cannot reach company B through any route", ()
   })
 
   test("no route lets company A WRITE into company B", async ({ request }) => {
+    // One request per route and method, every API route. The Debt Pack added a
+    // dozen routes (Dec 2026) and the sweep no longer fitted the project's
+    // 3-minute limit, so it stopped part way and the rest went unchecked.
+    test.setTimeout(15 * 60_000)
     expect(adminA, "could not create the tenant A admin probe").toBeTruthy()
 
     const service = serviceClient()
