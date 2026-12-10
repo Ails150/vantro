@@ -31,10 +31,11 @@
 import { NextResponse } from "next/server"
 import { createServiceClient } from "@/lib/supabase/server"
 import { authoriseCron } from "@/lib/cron-auth"
-import { CANCELLED_REMINDER_DAYS, CANCELLED_RETENTION_DAYS, deletionDate } from "@/lib/access"
+import { CANCELLED_REMINDER_DAYS, CANCELLED_RETENTION_DAYS, deletionDate, paidOnlySince, retentionStart } from "@/lib/access"
 import { meteredFor } from "@/lib/usage"
 import { collectCompanyKeys, purgeKeys } from "@/lib/r2-purge"
-import { deletionReminderEmail, sendBillingEmail } from "@/lib/billing-email"
+import { deletionReminderEmail, sendBillingEmail, subscriptionEndedEmail } from "@/lib/billing-email"
+import { pilotOnEverywhere } from "@/lib/pilot"
 import { companyStreamVideos, deleteFromStream, issuedPackText, streamDeletionAllowed } from "@/lib/stream-videos"
 import { buildingExport } from "@/lib/export-job"
 import { anonymisePatch, tablesToDelete } from "@/lib/gdpr"
@@ -84,6 +85,28 @@ export async function GET(request: Request) {
 
   const service = await createServiceClient()
   const now = new Date()
+
+  // ALREADY CANCELLED BEFORE GO-LIVE. Before paid-only, ending a subscription
+  // dropped the company to Free and recorded no date. Once paid-only is on for
+  // everyone they are read-only like anyone else, and get the same notice: the
+  // 30 days start at go-live (owner, 10 Dec 2026), with the same emails.
+  if (pilotOnEverywhere("paidOnlyBilling") && !dryRun) {
+    const since = paidOnlySince()!
+    const { data: earlier } = await service
+      .from("companies")
+      .select("id, name")
+      .is("cancelled_at", null)
+      .in("subscription_status", ["cancelled", "canceled", "unpaid"])
+    for (const e of earlier || []) {
+      const { error: se } = await service.from("companies").update({ cancelled_at: since.toISOString() }).eq("id", e.id).is("cancelled_at", null)
+      if (se) { console.error(`[cancelled-retention] could not date ${e.id}: ${se.message}`); continue }
+      if (await claimOnce(service, e.id, `cancel:${since.toISOString().slice(0, 10)}:ended`)) {
+        await sendBillingEmail(service, e.id, subscriptionEndedEmail(e.name, deletionDate({ cancelled_at: since.toISOString() })))
+      }
+      console.warn(`[cancelled-retention] dated an earlier cancellation from go-live: ${e.id}`)
+    }
+  }
+
   const { data: companies, error } = await service
     .from("companies")
     .select("id, slug, name, plan, subscription_status, cancelled_at")
@@ -97,8 +120,9 @@ export async function GET(request: Request) {
   const report: any[] = []
   for (const c of (companies || []).filter(meteredFor)) {
     const deleteOn = deletionDate(c)!
-    const day = Math.floor((now.getTime() - new Date(c.cancelled_at).getTime()) / DAY)
-    const stamp = String(c.cancelled_at).slice(0, 10)
+    const start = retentionStart(c)!
+    const day = Math.floor((now.getTime() - start.getTime()) / DAY)
+    const stamp = start.toISOString().slice(0, 10)
 
     if (day < CANCELLED_RETENTION_DAYS) {
       // Only the latest reminder that is due, so a missed run never sends two at once.

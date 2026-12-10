@@ -51,10 +51,24 @@ export function pilotOnEverywhere(feature: PilotFeature): boolean {
   // Spelled out for the browser: Next inlines NEXT_PUBLIC_ variables only where
   // they are written literally, so a dynamic process.env[name] reads nothing in
   // client components. Launch day sets both names.
-  if (feature === "paidOnlyBilling" && process.env.NEXT_PUBLIC_VANTRO_PAID_ONLY === "1") return true
   const name = GLOBAL_SWITCH[feature]
-  return !!name && process.env[name] === "1"
+  const on = (feature === "paidOnlyBilling" && process.env.NEXT_PUBLIC_VANTRO_PAID_ONLY === "1") || (!!name && process.env[name] === "1")
+  if (!on) return false
+  if (feature === "paidOnlyBilling" && typeof window === "undefined") {
+    // THE SWITCH CANNOT LOCK ANYBODY OUT. Paid-only makes every company without
+    // a subscription read-only; if the plans cannot be bought, that is a
+    // lock-out with no way back. So on the server it counts as on only with
+    // both Stripe prices and the go-live date (lib/access paidOnlySince, which
+    // gives anyone already cancelled a fresh 30 days). Missing any: off, said loudly.
+    const missing = ["STRIPE_PRICE_PAYROLL", "STRIPE_PRICE_SUITE", "VANTRO_PAID_ONLY_SINCE"].filter(k => !process.env[k])
+    if (missing.length) {
+      if (!warned) { warned = true; console.error(`[pilot] paid-only switch is set but ${missing.join(", ")} missing: staying OFF`) }
+      return false
+    }
+  }
+  return true
 }
+let warned = false
 
 /** True if this company has the pilot feature. A company with no slug never does. */
 export function pilotOn(feature: PilotFeature, company: { slug?: string | null } | null | undefined): boolean {

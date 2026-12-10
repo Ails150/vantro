@@ -71,10 +71,29 @@ export function canWrite(access: Access): boolean {
 
 /** The date a cancelled company's data will be deleted, or null if none is set. */
 export function deletionDate(company: CompanyBilling | null | undefined, days = CANCELLED_RETENTION_DAYS): Date | null {
-  if (days == null || !company?.cancelled_at) return null
+  if (days == null) return null
+  const at = retentionStart(company)
+  return at ? new Date(at.getTime() + days * 86400000) : null
+}
+
+/**
+ * When paid-only billing went live for everyone (VANTRO_PAID_ONLY_SINCE, an
+ * ISO date set on launch day). Nobody's 30 days start before it: a company
+ * that cancelled earlier gets a fresh 30 days from go-live (owner, 10 Dec 2026).
+ */
+export function paidOnlySince(): Date | null {
+  const v = process.env.VANTRO_PAID_ONLY_SINCE
+  if (!v) return null
+  const d = new Date(v)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+/** The day the 30 days count from: the later of cancelling and go-live. */
+export function retentionStart(company: CompanyBilling | null | undefined, since = paidOnlySince()): Date | null {
+  if (!company?.cancelled_at) return null
   const at = new Date(company.cancelled_at)
   if (Number.isNaN(at.getTime())) return null
-  return new Date(at.getTime() + days * 86400000)
+  return since && since > at ? since : at
 }
 
 /**

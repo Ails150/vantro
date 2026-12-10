@@ -228,3 +228,38 @@ test.describe("video archive is copy-only until the proof passes", () => {
     expect(ret).toContain("if (streamDeletionAllowed()) {")
   })
 })
+
+test.describe("go-live safety", () => {
+  const keys = ["NEXT_PUBLIC_VANTRO_PAID_ONLY", "STRIPE_PRICE_PAYROLL", "STRIPE_PRICE_SUITE", "VANTRO_PAID_ONLY_SINCE"] as const
+  const save = () => Object.fromEntries(keys.map(k => [k, process.env[k]]))
+  const restore = (s: any) => keys.forEach(k => (s[k] === undefined ? delete process.env[k] : (process.env[k] = s[k])))
+  test("the switch stays off on the server until both prices and the go-live date are set", async () => {
+    const { pilotOnEverywhere, pilotOn } = await import("../../lib/pilot")
+    const s = save()
+    try {
+      keys.forEach(k => delete process.env[k])
+      process.env.NEXT_PUBLIC_VANTRO_PAID_ONLY = "1"
+      expect(pilotOnEverywhere("paidOnlyBilling")).toBe(false)
+      expect(pilotOn("paidOnlyBilling", { slug: "apexifyagency_4e4h" })).toBe(false)
+      expect(pilotOn("paidOnlyBilling", { slug: "northbridge-glazing-demo" })).toBe(true)
+      process.env.STRIPE_PRICE_PAYROLL = "price_a"; process.env.STRIPE_PRICE_SUITE = "price_b"
+      expect(pilotOnEverywhere("paidOnlyBilling")).toBe(false)
+      process.env.VANTRO_PAID_ONLY_SINCE = "2027-01-04T00:00:00Z"
+      expect(pilotOnEverywhere("paidOnlyBilling")).toBe(true)
+    } finally { restore(s) }
+  })
+  test("anyone cancelled before go-live gets 30 days from go-live", async () => {
+    const { deletionDate, retentionStart } = await import("../../lib/access")
+    const s = save()
+    try {
+      process.env.VANTRO_PAID_ONLY_SINCE = "2027-01-04T00:00:00Z"
+      const early = { cancelled_at: "2026-11-01T09:00:00Z" }
+      expect(retentionStart(early)!.toISOString()).toBe("2027-01-04T00:00:00.000Z")
+      expect(deletionDate(early)!.toISOString()).toBe("2027-02-03T00:00:00.000Z")
+      const later = { cancelled_at: "2027-01-10T09:00:00Z" }
+      expect(retentionStart(later)!.toISOString()).toBe("2027-01-10T09:00:00.000Z")
+      delete process.env.VANTRO_PAID_ONLY_SINCE
+      expect(deletionDate(early)!.toISOString()).toBe("2026-12-01T09:00:00.000Z")
+    } finally { restore(s) }
+  })
+})
