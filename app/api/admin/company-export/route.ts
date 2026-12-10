@@ -6,21 +6,21 @@
 // it works while a company is read-only after cancelling.
 //
 //   GET                  the latest download: progress, or a link once ready
-//   POST                 start one (or carry on the one already running); answers
-//                        at once with progress, and builds after the response
-//   POST ?job=<id>       carry it on; the Billing page calls this while open
+//   POST                 start one (or return the one already running); answers
+//                        at once. The cron app/api/cron/export-worker builds it,
+//                        so no customer request ever waits on or shares a server
+//                        with the build.
+//   POST ?job=<id>       its progress (kept for pages opened before this change)
 
-import { NextResponse, after } from "next/server"
+import { NextResponse } from "next/server"
 import { getCallerContext } from "@/lib/company-context"
 import { createServiceClient } from "@/lib/supabase/server"
-import { advanceExport, downloadUrl, exportFileName, listExports, startExport, type ExportStatus } from "@/lib/export-job"
-import { exportReadyEmail, sendBillingEmail } from "@/lib/billing-email"
+import { downloadUrl, exportFileName, listExports, startExport, type ExportStatus } from "@/lib/export-job"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
-export const maxDuration = 120
+export const maxDuration = 60
 
-const STEP_MS = 60_000
 const KEEP_DAYS = 7
 
 async function caller() {
@@ -64,17 +64,5 @@ export async function POST(request: Request) {
     const { data: company } = await service.from("companies").select("name").eq("id", who.companyId).maybeSingle()
     s = await startExport(service, who.companyId, company?.name || "Your company")
   }
-  // Answer straight away and build after the response. Building inside the
-  // request kept the admin's browser waiting up to two minutes, and anything
-  // with a 30-second limit (the security suite, some proxies) gave up. The
-  // lock in lib/export-job stops this overlapping the Billing page's next
-  // call or the cron.
-  const id = s.id
-  const companyId = who.companyId
-  after(async () => {
-    await advanceExport(service, companyId, id, STEP_MS, async done => {
-      await sendBillingEmail(service, done.companyId, exportReadyEmail(done.companyName))
-    }).catch(err => console.error("[company-export] build step failed:", err?.message || err))
-  })
   return NextResponse.json(await view(s), { status: 202 })
 }

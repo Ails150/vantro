@@ -8,8 +8,8 @@
 //   exports/<company>/<job>/pending.bin    bytes written but not yet uploaded
 //   exports/<company>/<job>/records.zip   the result
 // Each step adds whole files until its time is up, then saves its place. Steps
-// are run by the admin's open Billing page and, if they close it, by a cron
-// every two minutes; a lock in status.json stops two running at once. When it
+// are run only by a cron every two minutes, never inside an admin's request;
+// a lock in status.json stops two running at once. When it
 // is done the admins are emailed, and the page offers a download link.
 //
 // Nothing is deleted on day 30 while a download is still being built
@@ -64,6 +64,8 @@ export type ExportStatus = {
   readyAt?: string
   lockedUntil: number
   items: Item[]
+  /** false until the first build step has listed the files. Older downloads have no flag and were listed when started. */
+  listed?: boolean
   cursor: number
   offset: number
   entries: ZipEntry[]
@@ -110,12 +112,30 @@ export async function removeExport(companyId: string, id: string) {
   for (const k of await listPrefix(`${dir(companyId, id)}/`)) await deleteKey(k)
 }
 
-/** Start a new export, replacing any earlier finished ones (each can be up to 100 GB). */
+/**
+ * Start a new export, replacing any earlier finished ones (each can be up to
+ * 100 GB). Only records that one was asked for, so the admin's request answers
+ * at once: listing the files and building the ZIP both happen in
+ * advanceExport, run by the cron (app/api/cron/export-worker), never inside a
+ * customer's request. Building in a request, even after the response, slowed
+ * every other request sharing that server.
+ */
 export async function startExport(service: any, companyId: string, companyName: string): Promise<ExportStatus> {
   const running = await buildingExport(companyId)
   if (running) return running
   for (const old of await listExports(companyId)) await removeExport(companyId, old.id)
+  const now = new Date().toISOString()
+  const s: ExportStatus = {
+    id: randomUUID(), companyId, companyName, state: "building", createdAt: now, updatedAt: now,
+    lockedUntil: 0, items: [], listed: false, cursor: 0, offset: 0, entries: [], writer: null, notes: [],
+    filesTotal: 0, filesDone: 0,
+  }
+  await save(s)
+  return s
+}
 
+/** Everything that goes in the ZIP: one spreadsheet per table, then every stored file and video. */
+async function listItems(service: any, companyId: string): Promise<Item[]> {
   const items: Item[] = SHEETS.map(([name, table, cols]) => ({ kind: "csv" as const, name: `spreadsheets/${name}`, table, cols }))
   const keys = (await collectCompanyKeys(service, companyId)).filter(k => !k.startsWith("exports/"))
   for (const key of keys.sort()) items.push({ kind: "r2", name: `files/${key}`, key })
@@ -125,14 +145,7 @@ export async function startExport(service: any, companyId: string, companyName: 
   for (const v of await companyStreamVideos(service, companyId)) {
     if (!movedSet.has(v.uid)) items.push({ kind: "stream", name: `files/videos/${v.source}-${v.uid}.mp4`, uid: v.uid, tries: 0 })
   }
-  const now = new Date().toISOString()
-  const s: ExportStatus = {
-    id: randomUUID(), companyId, companyName, state: "building", createdAt: now, updatedAt: now,
-    lockedUntil: 0, items, cursor: 0, offset: 0, entries: [], writer: null, notes: [],
-    filesTotal: items.length, filesDone: 0,
-  }
-  await save(s)
-  return s
+  return items
 }
 
 async function allRows(service: any, table: string, cols: string, companyId: string) {
@@ -176,6 +189,21 @@ export async function advanceExport(
   const started = Date.now()
   s.lockedUntil = started + budgetMs + 90_000
   await save(s)
+
+  if (s.listed === false) {
+    try {
+      s.items = await listItems(service, companyId)
+      s.filesTotal = s.items.length
+      s.listed = true
+      await save(s)
+    } catch (err: any) {
+      console.error(`[export] ${companyId}/${id} listing failed:`, err?.message || err)
+      s.lockedUntil = 0
+      s.error = String(err?.message || err).slice(0, 300)
+      await save(s)
+      return s
+    }
+  }
 
   const key = zipKey(companyId, id)
   let w: MultipartWriter
