@@ -1,16 +1,13 @@
 'use client'
 
 /**
- * Free signup. Two fields.
+ * Signup. Company name, your name, work email.
  *
- * It used to ask for five: company, your name, email, password, headcount.
- * Every one of those is a chance to leave, and four of them we either do not
- * need or can work out later -- the name comes off the email until they change
- * it, the headcount does not pick a price any more, and there is no password
- * because there is no password: signing in is a magic link.
- *
- * What is left is the only two facts we cannot invent: which company, and
- * where to send the link.
+ * It used to ask for five (company, your name, email, password, headcount) and
+ * then two (email and, on the paid path, company), with the names worked out
+ * from the email address. The worked-out names were wrong often enough to show
+ * on every email and invoice ("Applyscale8", "Aileen+E2e Admin"), so since
+ * 10 Dec 2026 it asks for both. Still no password: signing in is a link.
  */
 
 import { useState } from 'react'
@@ -20,9 +17,10 @@ import { DPA_URL, PRIVACY_URL, TERMS_URL } from '@/lib/legal'
 
 export default function SignupForm({ paidOnly = false, cancelled = false }: { paidOnly?: boolean; cancelled?: boolean }) {
   const [email, setEmail] = useState('')
-  // Paid only: which plan, and the company name Stripe prints on the invoice.
+  // Paid only: which plan. The company name is also what Stripe prints on the invoice.
   const [plan, setPlan] = useState<PaidPlan>('suite')
   const [companyName, setCompanyName] = useState('')
+  const [yourName, setYourName] = useState('')
   // Unticked, and it stays unticked until somebody ticks it. A pre-ticked box
   // is not agreement: UK GDPR recital 32 and the Consumer Rights Act both say
   // so, and a signup that pre-ticks it has produced a worthless record at the
@@ -46,7 +44,8 @@ export default function SignupForm({ paidOnly = false, cancelled = false }: { pa
         body: JSON.stringify({
           email: email.trim(),
           plan: paidOnly ? plan : SIGNUP_PLAN,
-          ...(paidOnly ? { companyName: companyName.trim() } : {}),
+          companyName: companyName.trim(),
+          yourName: yourName.trim(),
           // The server checks this again and refuses without it. The checkbox
           // is how a person agrees; this field is only how that fact travels,
           // and anything that can be turned off in a browser cannot be the
@@ -125,6 +124,35 @@ export default function SignupForm({ paidOnly = false, cancelled = false }: { pa
             <form onSubmit={handleSubmit} className="space-y-4">
 
               <div>
+                <label className="block text-sm font-medium text-[#8fa3b8] mb-2">Company name</label>
+                <input
+                  type="text"
+                  value={companyName}
+                  onChange={(e) => setCompanyName(e.target.value)}
+                  placeholder="Smith Glazing Ltd"
+                  autoComplete="organization"
+                  required
+                  disabled={loading}
+                  data-testid="signup-company"
+                  className="w-full bg-[#243040] border border-white/5 rounded-xl px-4 py-3 text-white placeholder-[#4d6478] focus:outline-none focus:border-[#00d4a0]/40 text-sm disabled:opacity-60"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-[#8fa3b8] mb-2">Your name</label>
+                <input
+                  type="text"
+                  value={yourName}
+                  onChange={(e) => setYourName(e.target.value)}
+                  placeholder="John Smith"
+                  autoComplete="name"
+                  required
+                  disabled={loading}
+                  data-testid="signup-name"
+                  className="w-full bg-[#243040] border border-white/5 rounded-xl px-4 py-3 text-white placeholder-[#4d6478] focus:outline-none focus:border-[#00d4a0]/40 text-sm disabled:opacity-60"
+                />
+              </div>
+
+              <div>
                 <label className="block text-sm font-medium text-[#8fa3b8] mb-2">Work email</label>
                 <input
                   type="email"
@@ -138,21 +166,6 @@ export default function SignupForm({ paidOnly = false, cancelled = false }: { pa
                 />
               </div>
 
-              {paidOnly && (
-                <div>
-                  <label className="block text-sm font-medium text-[#8fa3b8] mb-2">Company name</label>
-                  <input
-                    type="text"
-                    value={companyName}
-                    onChange={(e) => setCompanyName(e.target.value)}
-                    placeholder="Smith Glazing Ltd"
-                    required
-                    disabled={loading}
-                    data-testid="signup-company"
-                    className="w-full bg-[#243040] border border-white/5 rounded-xl px-4 py-3 text-white placeholder-[#4d6478] focus:outline-none focus:border-[#00d4a0]/40 text-sm disabled:opacity-60"
-                  />
-                </div>
-              )}
 
               {paidOnly ? (
                 <fieldset className="space-y-2">

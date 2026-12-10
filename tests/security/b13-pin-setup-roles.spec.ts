@@ -3,6 +3,7 @@ import {
   TENANT_A, assertOnlyTestTenants, baseUrl, createProbe, destroyProbe, serviceClient, type Probe,
 } from "./harness"
 import { FIELD_ROLE, canHoldPin } from "../../lib/roles"
+import { newSetupToken } from "../../lib/pin-setup"
 
 /**
  * B13 -- who may hold a PIN, and the lockout that hid inside that question.
@@ -94,9 +95,16 @@ test.describe("B13: a worker added through /api/admin/team can actually log in",
     expect(row?.company_id).toBe(TENANT_A.id)
     expect(row?.role).toBe(FIELD_ROLE)
 
-    // 2. PIN setup, the documented email path. This is what used to 401.
+    // 2. PIN setup. Email alone is refused since 10 Dec 2026: a first PIN needs
+    //    the invite's token (the "Set your PIN" link) or the code derived from
+    //    it. The invite stores the token; here we store one the same way, since
+    //    sending a real invite to a .test address would bounce.
+    const refused = await request.post(`${baseUrl()}/api/installer/setup-pin`, { data: { email, pin: PIN } })
+    expect(refused.status(), "a first PIN was set with nothing but an email address").toBe(401)
+    const invite = newSetupToken()
+    await service.from("users").update({ pin_reset_token: invite.token, pin_reset_expires: invite.expires }).eq("id", row!.id)
     const setup = await request.post(`${baseUrl()}/api/installer/setup-pin`, {
-      data: { email, pin: PIN },
+      data: { token: invite.token, pin: PIN },
     })
     expect(setup.status(), `PIN setup refused a '${row?.role}' worker: ${await setup.text()}`).toBe(200)
 
@@ -125,7 +133,9 @@ test.describe("B13: a worker added through /api/admin/team can actually log in",
     expect(error, error?.message).toBeNull()
     createdEmails.push(email)
 
-    const setup = await request.post(`${baseUrl()}/api/installer/setup-pin`, { data: { email, pin: PIN } })
+    const invite = newSetupToken()
+    await service.from("users").update({ pin_reset_token: invite.token, pin_reset_expires: invite.expires }).eq("email", email)
+    const setup = await request.post(`${baseUrl()}/api/installer/setup-pin`, { data: { token: invite.token, pin: PIN } })
     expect(setup.status(), await setup.text()).toBe(200)
   })
 })

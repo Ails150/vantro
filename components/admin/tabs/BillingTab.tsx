@@ -157,8 +157,8 @@ export default function BillingTab({
     (m: any) => (isFieldRole(m.role) || m.role === "foreman") && m.is_active !== false
   ).length
 
-  const installerLimit: number | null = paidOnly ? null : (company?.installer_limit ?? null)
-  const overLimit = installerLimit != null && activeWorkers > installerLimit
+  // Workers are unlimited on every plan (owner, 10 Dec 2026), so there is
+  // a count and no limit. companies.installer_limit is no longer read.
 
   // Trial days, renewal date and payment trouble all used to live on
   // /admin/settings. They are one sentence, not a second page.
@@ -231,14 +231,8 @@ export default function BillingTab({
         />
         <Stat
           label="Workers"
-          value={installerLimit ? `${activeWorkers} / ${installerLimit}` : activeWorkers}
-          hint={
-            overLimit
-              ? "Over your plan limit"
-              : installerLimit
-                ? "Active, against your limit"
-                : "Active on the app"
-          }
+          value={activeWorkers}
+          hint="Active on the app. Unlimited on every plan"
         />
         <Stat
           label="History"

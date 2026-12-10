@@ -156,7 +156,7 @@ test("a tenant A admin gets 404 from every debt route aimed at tenant B, and B i
   expect(letters, "a letter of claim was produced for tenant B's job").toBe(0)
 })
 
-test("a tenant A foreman is refused every write, and may read", async ({ request }) => {
+test("a tenant A foreman is refused every write, and every read", async ({ request }) => {
   const own = await job(TENANT_A.id)
   const writes: Array<{ method: "post" | "patch"; path: string; data: any }> = [
     { method: "patch", path: "/api/admin/debt/job", data: { jobId: own, debtorCompanyName: "[TEST] foreman" } },
@@ -182,8 +182,10 @@ test("a tenant A foreman is refused every write, and may read", async ({ request
   const { count } = await serviceClient().from("job_invoices").select("id", { count: "exact", head: true }).eq("job_id", own)
   expect(count, "the foreman's invoice was recorded").toBe(0)
 
+  // Owner's decision, 10 Dec 2026: the Debt Pack is admin only, foremen
+  // included, for reading as well as writing. It is money owed and chased.
   const read = await send(request, "get", `/api/admin/debt?jobId=${own}`, foremanA)
-  expect(read.status(), await read.text()).toBe(200)
+  expect(read.status(), await read.text()).toBe(403)
 })
 
 test("control: an admin records an invoice and a part payment on their own job, and GET works out what is outstanding", async ({ request }) => {

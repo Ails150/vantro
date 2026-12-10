@@ -58,4 +58,4 @@ export function setupLink(token: string, base = "https://app.getvantro.com"): st
 /** What any first-PIN attempt without a code or link is told. */
 export const CODE_REQUIRED =
   "Enter the 6-digit code from your Vantro invite email, or tap Set your PIN in that email. " +
-  "No email? Ask your manager to resend your invite."
+  "Already have a PIN? Sign in, or tap Forgot PIN. No email? Ask your manager to resend your invite."

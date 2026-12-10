@@ -69,7 +69,7 @@ export async function POST(request: Request) {
     if (!companyName?.trim()) {
       return NextResponse.json({ error: 'Company name is required' }, { status: 400 })
     }
-    return paidOnlySignup(String(email).trim().toLowerCase(), String(companyName).trim(), plan as Plan)
+    return paidOnlySignup(String(email).trim().toLowerCase(), String(companyName).trim(), plan as Plan, String(yourName || '').trim())
   }
 
   // Checked here, not only in the browser.
@@ -127,9 +127,9 @@ export async function POST(request: Request) {
     .replace(/[._-]+/g, ' ')
     .replace(/\b\w/g, (c: string) => c.toUpperCase())
     .trim() || 'Admin'
-  const adminDisplayName = (yourName?.trim() || derivedName)
+  const adminDisplayName = (String(yourName || '').trim().slice(0, 120) || derivedName)
   // What the company is called until somebody says otherwise.
-  const effectiveCompanyName = companyName?.trim() || companyNameFromEmail(String(email))
+  const effectiveCompanyName = String(companyName || '').trim().slice(0, 120) || companyNameFromEmail(String(email))
 
   const tier = PLANS[plan as Plan]
   const service = await createServiceClient()
@@ -326,7 +326,7 @@ export async function POST(request: Request) {
  * the sign-in link. Abandon the checkout and nothing but an unused auth user
  * exists, which is deleted here if checkout cannot even start.
  */
-async function paidOnlySignup(email: string, companyName: string, plan: Plan) {
+async function paidOnlySignup(email: string, companyName: string, plan: Plan, yourName = '') {
   const tier = PLANS[plan]
   if (!tier.priceId) {
     console.error('[signup] paid-only: no Stripe price for', plan)
@@ -334,7 +334,7 @@ async function paidOnlySignup(email: string, companyName: string, plan: Plan) {
   }
   const service = await createServiceClient()
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://app.getvantro.com'
-  const adminName = email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\w/g, (c: string) => c.toUpperCase()).trim() || 'Admin'
+  const adminName = yourName.slice(0, 120) || email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()).trim() || 'Admin'
 
   const { data: authData, error: authError } = await service.auth.admin.createUser({
     email,

@@ -55,28 +55,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Max 200 rows per import" }, { status: 400 })
   }
 
-  // Pre-check installer limit if set
-  const { data: company } = await service
-    .from("companies")
-    .select("installer_limit")
-    .eq("id", admin.company_id)
-    .single()
-
-  if (company?.installer_limit) {
-    // active_team_count_v1: count active installer/foreman/subcontractor seats
-    const { count: currentCount } = await service
-      .from("users")
-      .select("*", { count: "exact", head: true })
-      .eq("company_id", admin.company_id)
-      .in("role", FIELD_FOREMAN_SUBBIE)
-      .eq("is_active", true)
-    if (currentCount !== null && currentCount + rows.length > company.installer_limit) {
-      return NextResponse.json(
-        { error: `Importing ${rows.length} would exceed your installer limit of ${company.installer_limit}. You currently have ${currentCount}.` },
-        { status: 400 }
-      )
-    }
-  }
+  // No worker limit: workers are unlimited on every plan (owner, 10 Dec 2026).
+  // companies.installer_limit is still in the table and no longer read.
 
   // Get existing emails in this company to detect duplicates
   const incomingEmails = rows

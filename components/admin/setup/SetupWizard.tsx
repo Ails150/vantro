@@ -1,7 +1,8 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
+import { SUPPORT_ADDRESS } from "@/lib/support-address"
 import { toVertical, verticalConfig } from "@/lib/vertical"
 
 /**
@@ -40,6 +41,11 @@ export default function SetupWizard({
   assignmentsCount,
 }: Props) {
   const router = useRouter()
+  // The dashboard takes a few seconds to open. Without this the buttons
+  // looked dead and people clicked again (live test, 10 Dec 2026).
+  const [opening, startOpening] = useTransition()
+  const [openingWhat, setOpeningWhat] = useState<"jobs" | "team" | null>(null)
+  const open = (what: "jobs" | "team") => { setOpeningWhat(what); startOpening(() => router.push(`/admin?tab=${what}&from=setup`)) }
   const [completing, setCompleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const terms = verticalConfig(toVertical(vertical))
@@ -122,8 +128,9 @@ export default function SetupWizard({
             countLabel="job"
             isCurrent={!hasJob}
             isDone={hasJob}
-            actionLabel={hasJob ? "Add another" : "Add a job"}
-            onAction={() => router.push("/admin?tab=jobs&from=setup")}
+            actionLabel={opening && openingWhat === "jobs" ? "Opening…" : hasJob ? "Add another" : "Add a job"}
+            busy={opening && openingWhat === "jobs"}
+            onAction={() => open("jobs")}
           />
 
           <div className={"rounded-2xl border bg-white p-5 " + (hasWorker ? "border-emerald-200" : "border-gray-200")}>
@@ -199,10 +206,12 @@ export default function SetupWizard({
                     It&apos;s just me
                   </button>
                   <button
-                    onClick={() => router.push("/admin?tab=team&from=setup")}
-                    className="px-4 py-2 rounded-xl text-sm font-medium bg-white border border-gray-200 text-gray-700 hover:bg-gray-50"
+                    onClick={() => open("team")}
+                    disabled={opening}
+                    aria-busy={opening && openingWhat === "team"}
+                    className="px-4 py-2 rounded-xl text-sm font-medium bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-60"
                   >
-                    Add people
+                    {opening && openingWhat === "team" ? "Opening…" : "Add people"}
                   </button>
                 </div>
               )}
@@ -233,7 +242,7 @@ export default function SetupWizard({
         </div>
 
         <p className="text-xs text-gray-500 text-center mt-8">
-          Need help? Email aileen@applyscale8.com
+          Need help? Email <a href={"mailto:" + SUPPORT_ADDRESS} className="underline">{SUPPORT_ADDRESS}</a>
         </p>
       </div>
     </div>
@@ -250,6 +259,7 @@ function StepCard({
   isDone,
   actionLabel,
   onAction,
+  busy = false,
 }: {
   number: number
   title: string
@@ -260,6 +270,7 @@ function StepCard({
   isDone: boolean
   actionLabel: string
   onAction: () => void
+  busy?: boolean
 }) {
   return (
     <div
@@ -288,13 +299,16 @@ function StepCard({
         </div>
         <button
           onClick={onAction}
+          disabled={busy}
+          aria-busy={busy}
           className={
-            "px-4 py-2 rounded-xl text-sm font-medium transition-colors flex-shrink-0 " +
+            "px-4 py-2 rounded-xl text-sm font-medium transition-colors flex-shrink-0 disabled:opacity-70 disabled:cursor-wait " +
             (isDone
               ? "bg-white border border-emerald-200 text-emerald-700 hover:bg-emerald-50"
               : "bg-teal-500 hover:bg-teal-600 text-white")
           }
         >
+          {busy && <span className="inline-block w-3 h-3 mr-2 align-[-1px] rounded-full border-2 border-current border-t-transparent animate-spin" aria-hidden="true" />}
           {actionLabel}
         </button>
       </div>

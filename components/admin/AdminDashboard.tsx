@@ -30,6 +30,7 @@ import ScheduleTab from "@/components/admin/ScheduleTab"
 import CalendarTab from "@/components/admin/CalendarTab" // calendar_tab_marker
 import SupportTab from "@/components/admin/SupportTab"
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
+import AddressSearch from "@/components/admin/AddressSearch"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
 import PaywallOverlay from '@/components/billing/PaywallOverlay' // paywall_wired_v2
@@ -106,7 +107,7 @@ interface Props {
  */
 const NEW_GATED_TABS = new Set(["retention", "variations", "debt"])
 
-export default function AdminDashboard({ user, userData, company, jobs, signins, alerts, pendingQA, teamMembers, jobAssignments, checklistTemplates, diaryEntries, resolvedAlerts, defaultTab, trialExpiredAndUnpaid, support, serverNow, schedulesCount = 0, schemesEnabled = false }: Props) {
+export default function AdminDashboard({ user, userData, company, jobs: jobsFromServer, signins, alerts, pendingQA, teamMembers, jobAssignments, checklistTemplates, diaryEntries, resolvedAlerts, defaultTab, trialExpiredAndUnpaid, support, serverNow, schedulesCount = 0, schemesEnabled = false }: Props) {
   // One clock for the whole dashboard. It reads `serverNow` on the first
   // render -- matching the server HTML exactly -- then switches to the real
   // clock after hydration and ticks once a minute.
@@ -148,6 +149,14 @@ export default function AdminDashboard({ user, userData, company, jobs, signins,
   // rather than corrected afterwards -- ?tab=, the stored tab, the navigate
   // event, and switchTab below.
   const [activeTab, setActiveTab] = useState(() => isTabVisible(defaultTab, vertical) ? defaultTab : DEFAULT_TAB)
+  // A job saved here shows in the list at once. router.refresh() alone left
+  // "No jobs here yet" on screen until a reload (live test, 10 Dec 2026), so
+  // the saved job is added locally and kept until the server's list has it.
+  const [jobsAddedHere, setJobsAddedHere] = useState<any[]>([])
+  const jobs = useMemo(() => {
+    const known = new Set((jobsFromServer || []).map((j: any) => j.id))
+    return [...jobsAddedHere.filter(j => !known.has(j.id)), ...(jobsFromServer || [])]
+  }, [jobsFromServer, jobsAddedHere])
   // optimistic-assign-2026-05-20 - mirror jobAssignments prop in local state so pill toggles instantly
   const [localAssignments, setLocalAssignments] = useState<any[]>(jobAssignments)
   // Sync from server when prop updates (router.refresh, page nav, etc)
@@ -251,8 +260,6 @@ export default function AdminDashboard({ user, userData, company, jobs, signins,
   const [editJobLat, setEditJobLat] = useState(null)
   const [editJobStatus, setEditJobStatus] = useState("")
   const [editJobLng, setEditJobLng] = useState(null)
-  const addAddressRef = useRef(null)
-  const editAddressRef = useRef(null)
   const editMapRef = useRef<any>(null)
   const editMapObj = useRef<any>(null)
   const editMarkerObj = useRef<any>(null)
@@ -896,72 +903,18 @@ export default function AdminDashboard({ user, userData, company, jobs, signins,
 
   const supabase = createClient()
 
+  // Loads Google Maps for the job edit map. Address search is
+  // components/admin/AddressSearch.tsx, on the current Places API; the old
+  // google.maps.places.Autocomplete that lived here is closed to new customers.
   useEffect(() => {
     const key = process.env.NEXT_PUBLIC_GOOGLE_MAPS_KEY
-    if (!key) return
-    function init() {
-      if (!(window as any).google) return
-      if (addAddressRef.current) {
-        const ac = new (window as any).google.maps.places.Autocomplete(addAddressRef.current, { types: ["address"] })
-        ac.addListener("place_changed", () => {
-          const place = ac.getPlace()
-          if (place.formatted_address) setJobAddress(place.formatted_address)
-          if (place.geometry?.location) { setJobLat(place.geometry.location.lat()); setJobLng(place.geometry.location.lng()) }
-          setJobPlaceSelected(true)
-        })
-      }
-      if (editAddressRef.current) {
-        const ac2 = new (window as any).google.maps.places.Autocomplete(editAddressRef.current, { types: ["address"] })
-        ac2.addListener("place_changed", () => {
-          const place = ac2.getPlace()
-          if (place.formatted_address) setEditJobAddress(place.formatted_address)
-          if (place.geometry?.location) { setEditJobLat(place.geometry.location.lat()); setEditJobLng(place.geometry.location.lng()) }
-          setEditJobPlaceSelected(true)
-        })
-      }
-    }
-    if ((window as any).google) { init(); return }
-    if (!document.getElementById("gmaps")) {
-      const s = document.createElement("script")
-      s.id = "gmaps"
-      s.src = "https://maps.googleapis.com/maps/api/js?key=" + key + "&libraries=places"
-      s.async = true
-      s.onload = init
-      document.head.appendChild(s)
-    }
+    if (!key || (window as any).google || document.getElementById("gmaps")) return
+    const s = document.createElement("script")
+    s.id = "gmaps"
+    s.src = "https://maps.googleapis.com/maps/api/js?key=" + key + "&libraries=places"
+    s.async = true
+    document.head.appendChild(s)
   }, [])
-
-  useEffect(() => {
-    if (!showAddJob) return
-    const interval = setInterval(() => {
-      if (!(window as any).google || !addAddressRef.current) return
-      clearInterval(interval)
-      const ac = new (window as any).google.maps.places.Autocomplete(addAddressRef.current, { types: ["address"] })
-      ac.addListener("place_changed", () => {
-        const place = ac.getPlace()
-        if (place.formatted_address) setJobAddress(place.formatted_address)
-        if (place.geometry?.location) { setJobLat(place.geometry.location.lat()); setJobLng(place.geometry.location.lng()) }
-        setJobPlaceSelected(true)
-      })
-    }, 100)
-    return () => clearInterval(interval)
-  }, [showAddJob])
-
-  useEffect(() => {
-    if (!editingJobId) return
-    const interval = setInterval(() => {
-      if (!(window as any).google || !editAddressRef.current) return
-      clearInterval(interval)
-      const ac = new (window as any).google.maps.places.Autocomplete(editAddressRef.current, { types: ["address"] })
-      ac.addListener("place_changed", () => {
-        const place = ac.getPlace()
-        if (place.formatted_address) setEditJobAddress(place.formatted_address)
-        if (place.geometry?.location) { setEditJobLat(place.geometry.location.lat()); setEditJobLng(place.geometry.location.lng()) }
-        setEditJobPlaceSelected(true)
-      })
-    }, 100)
-    return () => clearInterval(interval)
-  }, [editingJobId])
 
   // Keep the latest edit lat/lng available to the map-creation effect without
   // re-running it on every drag.
@@ -1078,6 +1031,14 @@ export default function AdminDashboard({ user, userData, company, jobs, signins,
     const createData = await createRes.json().catch(() => ({}))
     if (!createRes.ok) { setFormError([createData.error, createData.hint, createData.details].filter(Boolean).join(" · ") || "Could not create job"); setSaving(false); return }
     const newJobData = createData.id ? { id: createData.id } : null
+    if (createData.id) {
+      setJobsAddedHere(prev => [{
+        id: createData.id, company_id: userData.company_id, name: jobName.trim(), address: jobAddress.trim() || null,
+        status: "active", lat: jobLat, lng: jobLng, start_time: jobStartTime, sign_out_time: jobSignOutTime,
+        contractor: jobContractor.trim() || null, created_at: new Date().toISOString(),
+        job_checklists: (jobTemplateIds.length ? jobTemplateIds : (jobTemplateId ? [jobTemplateId] : [])).map(t => ({ template_id: t })),
+      }, ...prev])
+    }
     if (jobTemplateIds.length > 0 && newJobData) { for (const tid of jobTemplateIds) { await fetch("/api/checklist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "assign_to_job", jobId: newJobData.id, templateId: tid }) }) } }
     if (jobAssignedMembers.length > 0) { const newJob = await supabase.from("jobs").select("id").eq("company_id", userData.company_id).order("created_at", { ascending: false }).limit(1).single(); if (newJob.data) { for (const uid of jobAssignedMembers) { await supabase.from("job_assignments").upsert({ job_id: newJob.data.id, user_id: uid, company_id: userData.company_id }, { onConflict: "job_id,user_id" }) } } }
     setJobName(""); setJobAddress(""); setJobDistanceKm(""); setJobContractor(""); setJobGeofenceRadius(""); setJobTemplateId(""); setJobTemplateIds([]); setJobAssignedMembers([]); setJobPlaceSelected(false); setShowAddJob(false); setSaving(false); setJobStartTime(companyDefaultStart); setJobSignOutTime(companyDefaultSignOut); setJobRequiredTrades([])
@@ -1246,28 +1207,7 @@ export default function AdminDashboard({ user, userData, company, jobs, signins,
   async function addMember() {
     if (!memberName.trim() || !memberEmail.trim()) { setFormError("Enter name and email"); return }
     setSaving(true); setFormError("")
-    // installer_limit_enforced_v1
-    try {
-      const { data: companyRow } = await supabase
-        .from("companies")
-        .select("installer_limit")
-        .eq("id", userData.company_id)
-        .single()
-      const limit = companyRow?.installer_limit
-      if (limit) {
-        const { count: activeCount } = await supabase
-          .from("users")
-          .select("*", { count: "exact", head: true })
-          .eq("company_id", userData.company_id)
-          .in("role", FIELD_FOREMAN_SUBBIE)
-          .eq("is_active", true)
-        if (activeCount !== null && activeCount >= limit) {
-          setFormError(`You've reached your plan limit of ${limit} installers. Upgrade your plan to add more, or remove an existing user first.`)
-          setSaving(false)
-          return
-        }
-      }
-    } catch {}
+    // No worker limit: workers are unlimited on every plan (owner, 10 Dec 2026).
     const initials = memberName.trim().split(" ").map((n: any) => n[0]).join("").toUpperCase().slice(0, 2)
     const { error } = await supabase.from("users").insert({ company_id: userData.company_id, name: memberName.trim(), email: memberEmail.trim(), initials, role: memberRole, is_active: true, trades: multiTradeEnabled ? memberTrades : null })
     if (error) { setFormError(error.message); setSaving(false); return }
@@ -1605,7 +1545,7 @@ export default function AdminDashboard({ user, userData, company, jobs, signins,
                   <div>
                     <label className={fieldLabel}>Address <span className="font-normal text-ink-subtle">(optional &mdash; the first sign-in pins the job by GPS)</span></label>
                     <div className="relative">
-                      <input ref={addAddressRef} value={jobAddress} onChange={e => { setJobAddress(e.target.value); setJobPlaceSelected(false) }} placeholder="Start typing, then select from the dropdown" className={field}/>
+                      <AddressSearch value={jobAddress} onType={t => { setJobAddress(t); setJobPlaceSelected(false) }} onPick={p => { setJobAddress(p.address); if (p.lat != null && p.lng != null) { setJobLat(p.lat as any); setJobLng(p.lng as any) } setJobPlaceSelected(true) }} className={field}/>
                       {jobAddress && (
                         <span className={"absolute right-3 top-2.5 text-xs font-medium " + (jobPlaceSelected ? "text-accent-ink" : "text-danger")}>
                           {jobPlaceSelected ? "GPS verified" : "Select from dropdown"}
@@ -1782,7 +1722,7 @@ export default function AdminDashboard({ user, userData, company, jobs, signins,
                           <div>
                             <label className={fieldLabel}>Address</label>
                             <div className="relative">
-                              <input ref={editAddressRef} value={editJobAddress} onChange={e => { setEditJobAddress(e.target.value); setEditJobPlaceSelected(false) }} placeholder="Start typing, then select from the dropdown" className={field}/>
+                              <AddressSearch value={editJobAddress} onType={t => { setEditJobAddress(t); setEditJobPlaceSelected(false) }} onPick={p => { setEditJobAddress(p.address); if (p.lat != null && p.lng != null) { setEditJobLat(p.lat as any); setEditJobLng(p.lng as any) } setEditJobPlaceSelected(true) }} className={field}/>
                               <span className={"absolute right-3 top-2.5 text-xs font-medium " + (editJobPlaceSelected ? "text-accent-ink" : "text-danger")}>
                                 {editJobPlaceSelected ? "GPS verified" : "Select from dropdown"}
                               </span>
@@ -1939,30 +1879,6 @@ export default function AdminDashboard({ user, userData, company, jobs, signins,
         {activeTab === "team" && (
           <PageTransition>
             <PageHeader title="Team" description="Who works for you, what they can reach, and who is still to accept an invite." />
-            {/* installer_limit_enforced_v1 banner */}
-            {/* banner_data_source_fix_v1: read from company prop, not userData.companies */}
-
-            {(() => {
-              const limit = (company as any)?.installer_limit
-              const active = teamMembers.filter((m: any) => (isFieldRole(m.role) || m.role === 'foreman') && m.is_active !== false).length
-              if (limit && active > limit) {
-                const over = active - limit
-                return (
-                  <div className="rounded-md border border-warn/30 bg-warn-wash p-4 text-sm text-warn flex items-start justify-between gap-4">
-                    <div>
-                      <strong>You're {over} over your plan limit of {limit} installers.</strong> Existing users will keep working. To add more, upgrade your plan or remove a user.
-                    </div>
-                    <button
-                      onClick={handleOpenBillingPortal}
-                      className="flex-shrink-0 bg-warn hover:bg-warn text-white text-xs font-semibold px-4 py-2 rounded-lg transition-colors whitespace-nowrap"
-                    >
-                      Upgrade plan →
-                    </button>
-                  </div>
-                )
-              }
-              return null
-            })()}
             {/* csv_import_v1 */}
             <div className="flex justify-end gap-2">
               <button onClick={() => setShowCsvImport(true)} className={btnSecondary}>Import CSV</button>

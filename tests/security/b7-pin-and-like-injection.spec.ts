@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test"
 import bcrypt from "bcryptjs"
 import { TENANT_A, assertOnlyTestTenants, baseUrl, serviceClient } from "./harness"
 import { escapeLikePattern, looksLikePattern } from "../../lib/sql-escape"
+import { newSetupToken } from "../../lib/pin-setup"
 
 /**
  * B7 -- PIN lockout, and the thing found while testing it.
@@ -428,10 +429,13 @@ test.describe("B7: what a failure discloses", () => {
     expect(made).toBeTruthy()
 
     try {
+      // A first PIN needs the invite's token since 10 Dec 2026 (lib/pin-setup).
+      const invite = newSetupToken()
+      await service.from("users").update({ pin_reset_token: invite.token, pin_reset_expires: invite.expires }).eq("id", (made as any).id)
       const res = await fetch(`${baseUrl()}/api/installer/setup-pin`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: newbie, pin: "4321" }),
+        body: JSON.stringify({ token: invite.token, pin: "4321" }),
       })
       expect(res.status, "a new installer can no longer set their PIN").toBe(200)
     } finally {

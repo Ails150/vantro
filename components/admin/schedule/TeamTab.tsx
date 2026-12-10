@@ -247,6 +247,18 @@ function AddMemberModal({
       setError(j.error || "Could not add member")
       return
     }
+    // The form promises an invite, and a worker's first PIN needs the code or
+    // link it carries (lib/pin-setup). This screen used to add the person and
+    // send nothing, which left them with no way to set a PIN.
+    const invite = await fetch("/api/invite", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name.trim(), email: email.trim().toLowerCase(), role }),
+    }).catch(() => null)
+    if (!invite || !invite.ok) {
+      setError("Added, but the invite email did not send. Close this, then use Team and Resend invite.")
+      return
+    }
     onSaved()
   }
 

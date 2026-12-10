@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 
 import { formatDate } from "@/lib/format-time"
+import { SUPPORT_ADDRESS } from "@/lib/support-address"
 interface Props {
   open: boolean
   onClose: () => void
@@ -206,7 +207,7 @@ export default function ComplianceModal({ open, onClose }: Props) {
               <div className="pt-4 border-t border-gray-100 text-xs text-gray-500 space-y-0.5">
                 <p>Current document version: <span className="font-medium text-gray-700">1.0</span></p>
                 <p>Effective from: <span className="font-medium text-gray-700">20 May 2026</span></p>
-                <p>Questions: <a href="mailto:aileen@applyscale8.com" className="text-teal-600 hover:underline">aileen@applyscale8.com</a></p>
+                <p>Questions: <a href={"mailto:" + SUPPORT_ADDRESS} className="text-teal-600 hover:underline">{SUPPORT_ADDRESS}</a></p>
               </div>
             </>
           )}
