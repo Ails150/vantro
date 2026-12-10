@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { LIMITS, rateLimit, rateLimitedResponse } from '@/lib/rate-limit'
 import { getCallerContext, OWNER_ROLES } from '@/lib/company-context'
+import { escapeLikePattern } from '@/lib/sql-escape'
+import { newSetupToken, setupCode, setupLink } from '@/lib/pin-setup'
 import { FIELD_ROLE, LEGACY_FIELD_ROLE } from '@/lib/roles'
 
 function escapeHtml(s: unknown): string {
@@ -117,7 +119,36 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true })
   }
 
-  // Installer - plain email, no Supabase auth needed
+  // Installer - plain email, no Supabase auth needed.
+  //
+  // The first PIN needs a one-time code from this email (lib/pin-setup.ts).
+  // Sending the invite again issues a new one and retires the old. A worker
+  // who already has a PIN keeps it: this only sets up the code.
+  const { data: worker } = await service
+    .from('users')
+    .select('id, pin_hash')
+    .eq('company_id', ctx.companyId)
+    .ilike('email', escapeLikePattern(email))
+    .maybeSingle()
+  let setupBlock = `<p style="color:#4A6158;line-height:1.6;margin-top:16px;margin-bottom:4px">Your manager will send you a code to set your PIN.</p>`
+  if (worker && !worker.pin_hash) {
+    const { token, expires } = newSetupToken()
+    const { error: tokErr } = await service.from('users').update({ pin_reset_token: token, pin_reset_expires: expires }).eq('id', worker.id)
+    if (tokErr) {
+      console.error('[invite] could not store the setup code:', tokErr.message)
+      return NextResponse.json({ error: 'Could not create the setup code. Nothing was sent; try again.' }, { status: 500 })
+    }
+    const code = setupCode(token)
+    setupBlock = `
+        <p style="color:#4A6158;line-height:1.6;margin-top:16px;margin-bottom:12px">Tap the button on your phone and choose a 4-digit PIN:</p>
+        <a href="${setupLink(token)}" style="display:inline-block;background:#00C896;color:#07100D;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:700;font-size:0.95rem">Set your PIN</a>
+        <p style="color:#4A6158;line-height:1.6;margin-top:16px;margin-bottom:4px">Or in the app: tap <strong style="color:#0A1A14">New installer? Tap here to set up</strong>, enter this email address and this code:</p>
+        <p style="font-size:28px;font-weight:800;letter-spacing:6px;color:#0A1A14;margin:8px 0 4px">${code}</p>
+        <p style="color:#888;font-size:12px;margin-top:4px">The button and the code work once, for 7 days. Then open the app and sign in with this email address and your PIN.</p>`
+  } else if (worker?.pin_hash) {
+    setupBlock = `<p style="color:#4A6158;line-height:1.6;margin-top:16px;margin-bottom:4px">You already have a PIN. Open the app and sign in with this email address and your PIN. Forgotten it? Tap <strong style="color:#0A1A14">Forgot PIN</strong> in the app.</p>`
+  }
+
   await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { 'Authorization': 'Bearer ' + process.env.RESEND_API_KEY, 'Content-Type': 'application/json' },
@@ -139,7 +170,7 @@ export async function POST(request: Request) {
         <p style="color:#4A6158;line-height:1.6;margin-top:16px;margin-bottom:4px">Tap the button for your phone - iPhone users use the App Store, Android users use Google Play.</p>
 
         <p style="color:#0A1A14;font-weight:700;margin-top:24px;margin-bottom:8px">Step 2 - Set up your PIN</p>
-        <p style="color:#4A6158;line-height:1.6;margin-top:16px;margin-bottom:4px">Open the Vantro app, tap <strong style="color:#0A1A14">New installer? Tap here to set up</strong> at the bottom, enter <strong style="color:#0A1A14">this email address</strong> (the one this invite was sent to) and choose a 4-digit PIN. You are now ready to sign in to jobs on site.</p>
+        ${setupBlock}
 
         <p style="color:#0A1A14;font-weight:700;margin-top:24px;margin-bottom:8px">Step 3 - Read this before you start</p>
         <p style="color:#4A6158;line-height:1.6;margin-bottom:12px">Vantro records when you sign in and sign out of your shifts so your hours are logged accurately. The short guide below explains how to use the app on site - please take 5 minutes to read it before you start:</p>
@@ -148,7 +179,7 @@ export async function POST(request: Request) {
         </p>
         <p style="color:#4A6158;line-height:1.6;font-size:13px;margin-bottom:16px">If anything in the guide is not clear, ask your manager.</p>
 
-        <p style="color:#888;font-size:12px;margin-top:24px">Need help? Contact your manager or email aileen@applyscale8.com</p>
+        <p style="color:#888;font-size:12px;margin-top:24px">Need help? Contact your manager.</p>
         <p style="color:#888;font-size:12px">Vantro - getvantro.com</p>
       </div>`
     })

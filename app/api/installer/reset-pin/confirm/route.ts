@@ -9,7 +9,7 @@ export async function POST(request: Request) {
 
   const service = await createServiceClient()
   const { data: user } = await service.from('users').select('id, role, works_on_site, pin_reset_expires').eq('pin_reset_token', token).single()
-  if (!user) return NextResponse.json({ error: 'Invalid or expired reset link' }, { status: 400 })
+  if (!user) return NextResponse.json({ error: 'This link has already been used or has expired. Tap Forgot PIN in the app for a new one, or ask your manager to resend your invite.' }, { status: 400 })
   if (new Date(user.pin_reset_expires) < new Date()) return NextResponse.json({ error: 'Reset link has expired. Please request a new one.' }, { status: 400 })
 
   // Checked again here, not only where the token is issued. A token already

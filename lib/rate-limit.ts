@@ -215,7 +215,9 @@ export const LIMITS = {
   /** Installer traffic with no token at all, by IP. Much tighter. */
   installerAnon: { max: 20, windowSeconds: 60 },
   /** Accepting an invite. A worker does this once. */
-  invite: { max: 10, windowSeconds: 3600 },
+  // 100, not 10: a 60-worker CSV import sends one invite per row, and at 10
+  // the other 50 failed without a word (the import ignores invite errors).
+  invite: { max: 100, windowSeconds: 3600 },
   /** Signature-authenticated webhooks, by IP. Generous: Stripe retries. */
   webhook: { max: 300, windowSeconds: 60 },
   /** A webhook whose signature did NOT verify. Nothing legitimate does this. */
