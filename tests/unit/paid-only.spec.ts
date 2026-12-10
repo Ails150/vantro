@@ -199,10 +199,13 @@ test.describe("Terms 1.1", () => {
     const { TERMS_VERSION } = await import("../../lib/legal")
     expect(TERMS_VERSION).toBe(process.env.NEXT_PUBLIC_VANTRO_PAID_ONLY === "1" ? "1.1" : "1.0")
   })
-  test("the 1.1 text: no free plan or trial, + VAT, 30-day deletion", () => {
+  test("the 1.1 text: no free plan or trial, no VAT charged, 30-day deletion", () => {
     const v11 = page.slice(page.indexOf("{PAID_ONLY ? ("), page.indexOf(") : ("))
-    expect(v11).toContain("£39.99 + VAT per month")
-    expect(v11).toContain("£99 + VAT per month")
+    expect(v11).toContain("£39.99 per month")
+    expect(v11).toContain("£99 per month")
+    expect(v11).toContain("CNNCTD Ltd is not registered for VAT, so no VAT is charged")
+    expect(v11).toMatch(/VAT will be added at the\s+UK rate from the date we register/)
+    expect(v11).not.toMatch(/\+ VAT|£47\.99|£118\.80/)
     expect(v11).toContain("There is no free plan and no free trial.")
     expect(v11).toContain("30 days after your subscription ends, your records are deleted.")
     expect(v11).not.toMatch(/£0|30-day trial|Free is free/)

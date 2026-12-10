@@ -1,6 +1,8 @@
 // lib/vat.ts
-// VAT on Vantro's own prices. Prices are before VAT and VAT is added on top
-// (owner's decision, 5 Dec 2026); the UI says "+ VAT" (lib/billing VAT_NOTE).
+// VAT on Vantro's own prices. OFF: CNNCTD Ltd is not VAT registered, so no VAT
+// is charged and STRIPE_VAT_RATE_ID must stay unset (owner's decision, 10 Dec
+// 2026). Kept for the day it registers; Terms 1.1 says VAT is then added from
+// the date of registration, and the screens must say "+ VAT" again.
 //
 // OFF until STRIPE_VAT_RATE_ID is set: the id of a 20% "exclusive" Tax Rate
 // made once in the Stripe dashboard (Product catalogue > Tax rates). With it

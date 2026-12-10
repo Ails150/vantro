@@ -16,7 +16,8 @@ import { pilotOnEverywhere } from "@/lib/pilot"
 /**
  * The Terms of Service the signup checkbox accepts.
  *
- * 1.1 (approved 5 Dec 2026): no free plan or trial, prices + VAT, fair use,
+ * 1.1 (approved 5 Dec 2026; VAT wording 10 Dec 2026): no free plan or trial,
+ * no VAT charged while CNNCTD Ltd is not VAT registered, fair use,
  * read-only then deletion 30 days after cancelling. In force only when
  * paid-only billing is switched on for everyone (NEXT_PUBLIC_VANTRO_PAID_ONLY),
  * so the page, the version recorded at signup and the billing rules always

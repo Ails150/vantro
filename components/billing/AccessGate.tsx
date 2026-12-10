@@ -11,7 +11,7 @@
 
 import { useState } from 'react'
 import ExportRecords from './ExportRecords'
-import { PLANS, VAT_NOTE, formatPrice, type PaidPlan } from '@/lib/billing'
+import { PLANS, formatPrice, type PaidPlan } from '@/lib/billing'
 import type { Access } from '@/lib/access'
 
 type Props = {
@@ -64,7 +64,7 @@ export default function AccessGate({ access, isOwner, companyName, deleteOn }: P
     >
       <div className="font-semibold text-lg text-gray-900">{PLANS[key].name}</div>
       <div className="text-2xl font-bold text-gray-900 mt-1">
-        {formatPrice(PLANS[key].price)}<span className="text-sm font-normal text-gray-500">/month {VAT_NOTE}</span>
+        {formatPrice(PLANS[key].price)}<span className="text-sm font-normal text-gray-500">/month</span>
       </div>
       <div className="text-sm text-gray-500 mt-2">{PLANS[key].blurb}</div>
       <div className="text-xs text-teal-600 font-semibold mt-3">{busy === key ? 'Opening payment…' : 'Choose ' + PLANS[key].name + ' →'}</div>
@@ -119,7 +119,7 @@ export default function AccessGate({ access, isOwner, companyName, deleteOn }: P
               <ExportRecords tone="banner" />
               {(['payroll', 'suite'] as PaidPlan[]).map(key => (
                 <button key={key} onClick={() => subscribe(key)} disabled={busy !== null} className="rounded-lg bg-gray-900 text-white text-sm font-semibold px-4 py-2 disabled:opacity-50">
-                  {busy === key ? 'Opening…' : `Resubscribe: ${PLANS[key].name} ${formatPrice(PLANS[key].price)}/mo ${VAT_NOTE}`}
+                  {busy === key ? 'Opening…' : `Resubscribe: ${PLANS[key].name} ${formatPrice(PLANS[key].price)}/mo`}
                 </button>
               ))}
             </div>

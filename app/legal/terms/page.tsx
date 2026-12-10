@@ -2,9 +2,10 @@ import Link from "next/link"
 import { TERMS_DATE, TERMS_VERSION } from "@/lib/legal"
 import { pilotOnEverywhere } from "@/lib/pilot"
 
-// Terms 1.1 (paid plans only, + VAT, 30-day deletion) are shown exactly when
-// paid-only billing is switched on for everyone, and never before. Owner's
-// decision, 5 Dec 2026: live only with paid-only, after VAT registration.
+// Terms 1.1 (paid plans only, no VAT while not VAT registered, 30-day deletion)
+// are shown exactly when paid-only billing is switched on for everyone, and
+// never before. Owner's decisions: 5 Dec 2026 (live only with paid-only) and
+// 10 Dec 2026 (CNNCTD Ltd is not VAT registered: no VAT is charged).
 const PAID_ONLY = pilotOnEverywhere("paidOnlyBilling")
 
 /**
@@ -93,13 +94,14 @@ export default function TermsPage() {
               </tr>
             </thead>
             <tbody>
-              <tr className="border-t border-gray-200"><td className="p-2">Payroll</td><td className="p-2">£39.99 + VAT per month</td><td className="p-2">Monthly, in advance</td></tr>
-              <tr className="border-t border-gray-200"><td className="p-2">Suite</td><td className="p-2">£99 + VAT per month</td><td className="p-2">Monthly, in advance</td></tr>
+              <tr className="border-t border-gray-200"><td className="p-2">Payroll</td><td className="p-2">£39.99 per month</td><td className="p-2">Monthly, in advance</td></tr>
+              <tr className="border-t border-gray-200"><td className="p-2">Suite</td><td className="p-2">£99 per month</td><td className="p-2">Monthly, in advance</td></tr>
             </tbody>
           </table>
           <p>
-            VAT is added at the UK rate when you pay (now 20%), so Payroll is £47.99 and Suite
-            £118.80 a month including VAT. The price is per company, and every plan includes
+            Prices exclude VAT. CNNCTD Ltd is not registered for VAT, so no VAT is charged and
+            the prices above are what you pay. If we register for VAT, VAT will be added at the
+            UK rate from the date we register. The price is per company, and every plan includes
             unlimited workers.
           </p>
           <p>

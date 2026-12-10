@@ -3,7 +3,7 @@
 import * as React from "react"
 import { motion } from "framer-motion"
 import { LifeBuoy, Mail, MessageCircle } from "lucide-react"
-import { PLANS, PLAN_ORDER, VAT_NOTE, formatPrice } from "@/lib/billing"
+import { PLANS, PLAN_ORDER, formatPrice } from "@/lib/billing"
 import { toPlan, atLeast, historyDays, type Plan } from "@/lib/plan"
 import { hasHumanSupport, type SupportContacts } from "@/lib/support"
 import { formatIn } from "@/lib/format-time"
@@ -227,7 +227,7 @@ export default function BillingTab({
         <Stat
           label="Plan"
           value={PLANS[plan].name}
-          hint={plan === "free" ? "No card on file" : `${formatPrice(PLANS[plan].price)}/month${paidOnly ? ` ${VAT_NOTE}` : ""}`}
+          hint={plan === "free" ? "No card on file" : `${formatPrice(PLANS[plan].price)}/month`}
         />
         <Stat
           label="Workers"
@@ -297,7 +297,7 @@ export default function BillingTab({
                 </div>
                 <p className="num mt-2 text-2xl text-ink">{formatPrice(tier.price)}</p>
                 <p className="mt-0.5 text-xs text-ink-muted">
-                  {tier.price === 0 ? "no card needed" : paidOnly ? `per month ${VAT_NOTE}` : "per month"}
+                  {tier.price === 0 ? "no card needed" : "per month"}
                 </p>
 
                 <ul className="mt-3 space-y-1.5">

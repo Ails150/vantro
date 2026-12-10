@@ -12,7 +12,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { PLANS, SIGNUP_PLAN, VAT_NOTE, formatPrice, type PaidPlan } from '@/lib/billing'
+import { PLANS, SIGNUP_PLAN, formatPrice, type PaidPlan } from '@/lib/billing'
 import { DPA_URL, PRIVACY_URL, TERMS_URL } from '@/lib/legal'
 
 export default function SignupForm({ paidOnly = false, cancelled = false }: { paidOnly?: boolean; cancelled?: boolean }) {
@@ -175,12 +175,12 @@ export default function SignupForm({ paidOnly = false, cancelled = false }: { pa
                       <input type="radio" name="plan" value={key} checked={plan === key} onChange={() => setPlan(key)} className="sr-only" data-testid={`signup-plan-${key}`} />
                       <span className="flex items-baseline justify-between">
                         <span className="text-white font-semibold">{PLANS[key].name}</span>
-                        <span className="text-lg font-bold text-white">{formatPrice(PLANS[key].price)}<span className="text-xs font-normal text-[#8fa3b8]">/month {VAT_NOTE}</span></span>
+                        <span className="text-lg font-bold text-white">{formatPrice(PLANS[key].price)}<span className="text-xs font-normal text-[#8fa3b8]">/month</span></span>
                       </span>
                       <span className="block text-xs text-[#8fa3b8] mt-1">{PLANS[key].blurb}</span>
                     </label>
                   ))}
-                  <p className="text-xs text-[#8fa3b8]">Prices are plus VAT. You pay today by card, then monthly. No free trial. Unlimited workers on both plans. Cancel any time: your records stay downloadable for 30 days after the subscription ends.</p>
+                  <p className="text-xs text-[#8fa3b8]">You pay today by card, then monthly. No free trial. Unlimited workers on both plans. Cancel any time: your records stay downloadable for 30 days after the subscription ends.</p>
                 </fieldset>
               ) : (
               <div className="bg-[#243040]/50 border border-[#00d4a0]/20 rounded-xl p-4">
