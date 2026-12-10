@@ -139,6 +139,18 @@ export async function POST(request: Request) {
     // Site records
     'walkthrough_clips',
     'walkthroughs',
+    // Debt Pack and payment applications. Child first: notices -> payments ->
+    // invoices; lines before applications, and before 'variations' and
+    // 'expenses', which they reference ON DELETE RESTRICT. These tables refuse
+    // DELETE by trigger, so purge_company_debt() above has already emptied
+    // them; these entries are the backstop and delete nothing when it worked.
+    'company_legal_wording',
+    'letter_wording_reviews',
+    'payment_notices_received',
+    'job_invoice_payments',
+    'job_invoices',
+    'payment_application_lines',
+    'payment_applications',
     'variations',
     'qa_approvals',
     'qa_submissions',
@@ -185,6 +197,22 @@ export async function POST(request: Request) {
     // People last: everything above points at them
     'users',
   ]
+
+  // The Debt Pack tables are append-only by trigger (invoices, payments and
+  // notices are never deleted; lines on a submitted application are fixed), so
+  // the generic loop below cannot remove them. This function deletes one
+  // company's rows with those guards skipped for its own transaction only
+  // (supabase/migrations/20261113120100_debt_pack_account_delete.sql).
+  try {
+    const { error } = await service.rpc('purge_company_debt', { p_company_id: companyId })
+    if (error) {
+      console.error('[account/delete] purge_company_debt failed:', error.message)
+      errors.push('debt_purge_failed')
+    }
+  } catch (e: any) {
+    console.error('[account/delete] purge_company_debt exception:', e?.message)
+    errors.push('debt_purge_exception')
+  }
 
   for (const table of tablesToClear) {
     try {

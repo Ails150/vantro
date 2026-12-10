@@ -216,6 +216,12 @@ export default function TermsPage() {
             you give it.
           </p>
           <p>
+            <strong>Debt recovery templates are not legal advice.</strong> The wording Vantro
+            provides for debt packs and letters of claim is a template. We do not give legal advice,
+            and you are responsible for the wording you send: have your solicitor check it first.
+            Amounts, interest and dates are calculated from the records you enter.
+          </p>
+          <p>
             <strong>Your users&rsquo; accounts.</strong> Keeping admin credentials safe, removing
             people who have left, and not sharing installer PINs. Deactivating a worker immediately
             invalidates their mobile session.

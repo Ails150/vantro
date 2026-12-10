@@ -79,6 +79,11 @@ export type Feature =
   | "variations"
   /** Certass and FENSA: register a notifiable job when it is signed off. */
   | "schemeRegistration"
+  /**
+   * Debt recovery: invoices and payments on a job, the Construction Act
+   * tracker, the signed Debt Pack and the letter of claim.
+   */
+  | "debtPack"
 
 /** The lowest plan that includes each feature. */
 const MINIMUM: Record<Feature, Plan> = {
@@ -102,6 +107,7 @@ const MINIMUM: Record<Feature, Plan> = {
   retentionTracking: "suite",
   variations: "suite",
   schemeRegistration: "suite",
+  debtPack: "suite",
 }
 
 /**
@@ -164,6 +170,7 @@ export const TAB_FEATURE: Record<string, Feature> = {
   subcontractors: "subcontractors",
   retention: "retentionTracking",
   variations: "variations",
+  debt: "debtPack",
 }
 
 export function canSeeTab(plan: Plan | null | undefined, tabId: string): boolean {
