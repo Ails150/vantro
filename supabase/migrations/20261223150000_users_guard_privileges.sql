@@ -1,4 +1,4 @@
--- DRAFT FOR REVIEW. NOT APPLIED ANYWHERE.
+-- Applied to live on 23 Dec 2026.
 --
 -- THE HOLE. The browser may update rows in public.users for its own company,
 -- and nothing limits WHICH COLUMNS. So any signed-in admin or supervisor can

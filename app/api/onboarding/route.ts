@@ -102,14 +102,15 @@ export async function POST(request: Request) {
       }, { status: 400 })
     }
 
-    // Create superadmin user (the company creator is always superadmin)
+    // The company creator is an admin of their own company, as in /api/signup.
+    // Superadmin is Vantro's own role and is never handed out here.
     const fullName = user.user_metadata?.full_name || user.email?.split('@')[0] || 'Admin'
     const { error: userErr } = await service.from('users').insert({
       company_id: company.id,
       email: user.email,
       name: fullName,
       initials: getInitials(fullName),
-      role: 'superadmin',
+      role: 'admin',
       auth_user_id: user.id,
       is_active: true,
     })
@@ -119,7 +120,7 @@ export async function POST(request: Request) {
       await service.from('companies').delete().eq('id', company.id)
       console.error('[onboarding/company] user insert failed, rolled back company:', userErr)
       return NextResponse.json({
-        error: 'Could not create superadmin user',
+        error: 'Could not create your account',
         detail: userErr.message,
         code: userErr.code,
       }, { status: 400 })
@@ -167,7 +168,7 @@ export async function POST(request: Request) {
     }
 
     // Defence in depth: never allow superadmin to be assigned via this step.
-    // Only the company creator gets superadmin (set in STEP 1).
+    // The company creator is an admin (set in STEP 1).
     const insertData = valid.map(inst => {
       const requestedRole = normaliseRole(String(inst.role || FIELD_ROLE).trim())
       const safeRole = ONBOARDING_ROLES.has(requestedRole) ? requestedRole : FIELD_ROLE

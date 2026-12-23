@@ -3,7 +3,7 @@
 //
 // A6 asks the same question of our own API and passed all along, while the
 // table underneath accepted the change from any signed-in admin or supervisor.
-// Needs supabase/drafts/users_guard_privileges.sql applied.
+// Needs the users_guard_privileges migration applied.
 
 import { test, expect } from "@playwright/test"
 import { TENANT_A, TENANT_B, anonClient, createProbe, destroyProbe, serviceClient, type Probe } from "./harness"
