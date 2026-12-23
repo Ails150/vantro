@@ -16,8 +16,9 @@
 // which is the only caller that matters. check_rate_limit() does both under one
 // lock. See 20260916160000_rate_limit_atomic.sql.
 //
-// IT FAILS OPEN, and that is deliberate and the opposite of the field token
-// check. A limiter that cannot reach the database and therefore refuses every
+// IT FAILS OPEN BY DEFAULT, and CLOSED on the routes that hand out or check a
+// credential (see limitCredentialRoute below). Failing open is deliberate and
+// the opposite of the field token check. A limiter that cannot reach the database and therefore refuses every
 // request has turned a database blip into a total outage -- it has performed
 // the denial of service it exists to prevent. Every failure is reported to
 // Sentry, because a limiter that is silently not limiting is the thing you most
@@ -29,9 +30,20 @@ export type RateLimitResult = {
   hits: number
   /** Seconds until a slot frees up. 0 when allowed. */
   retryAfter: number
-  /** True when the check itself failed and the request was let through. */
+  /**
+   * True when the check itself failed, so nobody knows how many hits there are.
+   * The request was let through, or refused if the caller asked to fail closed.
+   */
   degraded?: boolean
 }
+
+export type RateLimitOptions = {
+  /** Refuse, rather than allow, when the check itself cannot be made. */
+  failClosed?: boolean
+}
+
+/** How long a caller is told to wait when the limiter is unreachable. */
+const UNAVAILABLE_RETRY_SECONDS = 10
 
 /** Report to Sentry if it is loaded, and to the log either way. */
 async function report(level: "warning" | "error", message: string, extra: Record<string, unknown>) {
@@ -59,13 +71,25 @@ export async function rateLimit(
   key: string,
   maxHits: number,
   windowSeconds: number,
+  { failClosed = false }: RateLimitOptions = {},
 ): Promise<RateLimitResult> {
+  const outcome = failClosed ? "refusing request" : "allowing request"
+  const unchecked: RateLimitResult = {
+    allowed: !failClosed,
+    hits: 0,
+    retryAfter: failClosed ? UNAVAILABLE_RETRY_SECONDS : 0,
+    degraded: true,
+  }
+  // Every report below uses this, never the raw key: a key can hold a worker's
+  // email address, and the failure paths used to send it to Sentry unmasked.
+  const safeKey = redactKey(key)
+
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
 
   if (!url || !serviceKey) {
-    await report("error", "[rate-limit] not configured; requests are unlimited", { key })
-    return { allowed: true, hits: 0, retryAfter: 0, degraded: true }
+    await report("error", `[rate-limit] not configured; ${outcome}`, { key: safeKey })
+    return unchecked
   }
 
   try {
@@ -93,24 +117,24 @@ export async function rateLimit(
     })
 
     if (!res.ok) {
-      await report("error", "[rate-limit] check failed; allowing request", {
-        key, status: res.status, body: (await res.text()).slice(0, 200),
+      await report("error", `[rate-limit] check failed; ${outcome}`, {
+        key: safeKey, status: res.status, body: (await res.text()).slice(0, 200),
       })
-      return { allowed: true, hits: 0, retryAfter: 0, degraded: true }
+      return unchecked
     }
 
     const rows = await res.json()
     const row = Array.isArray(rows) ? rows[0] : rows
     if (!row || typeof row.allowed !== "boolean") {
-      await report("error", "[rate-limit] unexpected response; allowing request", { key, rows })
-      return { allowed: true, hits: 0, retryAfter: 0, degraded: true }
+      await report("error", `[rate-limit] unexpected response; ${outcome}`, { key: safeKey, rows })
+      return unchecked
     }
 
     if (!row.allowed) {
       // A tripped limit is a signal, not noise: it is either an attack or a
       // client stuck in a loop, and both want looking at.
       await report("warning", "[rate-limit] blocked", {
-        key: redactKey(key), hits: row.hits, maxHits, windowSeconds,
+        key: safeKey, hits: row.hits, maxHits, windowSeconds,
       })
     }
 
@@ -120,10 +144,10 @@ export async function rateLimit(
       retryAfter: Number(row.retry_after_seconds) || 0,
     }
   } catch (err: any) {
-    await report("error", "[rate-limit] check threw; allowing request", {
-      key, error: err?.message || String(err),
+    await report("error", `[rate-limit] check threw; ${outcome}`, {
+      key: safeKey, error: err?.message || String(err),
     })
-    return { allowed: true, hits: 0, retryAfter: 0, degraded: true }
+    return unchecked
   }
 }
 
@@ -142,6 +166,50 @@ export async function checkRateLimit(
   return (await rateLimit(key, maxHits, windowSeconds)).allowed
 }
 
+export type CredentialLimit = { key: string; max: number; windowSeconds: number }
+
+/**
+ * The limiter for routes that hand out or check a credential: sign-in, PIN,
+ * password link, recovery code, sign-up and joining.
+ *
+ * These FAIL CLOSED. The limit is what makes a four-digit PIN safe to have, so
+ * "we could not count your attempts" has to mean no. The cost is small: every
+ * one of these routes needs the same database a moment later anyway.
+ *
+ * Returns null to carry on, or the Response to send back.
+ *
+ * An unreachable limiter is always a 503 that says so, never onBlocked. Two of
+ * these routes answer "success" when somebody is over the limit, so as not to
+ * reveal who has an account. Saying that during a fault would leave a worker
+ * waiting for an email nobody sent. The 503 reveals nothing: it is decided
+ * before any account is looked up.
+ */
+export async function limitCredentialRoute(
+  limits: CredentialLimit[],
+  onBlocked: (result: RateLimitResult) => Response,
+): Promise<Response | null> {
+  for (const { key, max, windowSeconds } of limits) {
+    const result = await rateLimit(key, max, windowSeconds, { failClosed: true })
+    if (result.degraded) return limiterUnavailableResponse(result)
+    if (!result.allowed) return onBlocked(result)
+  }
+  return null
+}
+
+function limiterUnavailableResponse(result: RateLimitResult): Response {
+  return new Response(
+    JSON.stringify({
+      error: "We could not process that just now. Please try again in a moment.",
+      code: "limiter_unavailable",
+      retryAfter: result.retryAfter,
+    }),
+    {
+      status: 503,
+      headers: { "Content-Type": "application/json", "Retry-After": String(result.retryAfter) },
+    },
+  )
+}
+
 /**
  * Keys carry identifiers. An email address in a Sentry message is personal data
  * we did not need to send, and a token fragment is a credential. Both are
@@ -151,10 +219,14 @@ export function redactKey(key: string): string {
   const [bucket, kind, ...rest] = key.split(":")
   const value = rest.join(":")
   if (!kind) return bucket
+  // "bucket:<id>", with no kind in the middle.
+  if (!value) return `${bucket}:${kind.slice(0, 8)}…`
   if (kind === "ip") return `${bucket}:ip:${value}` // an IP is the thing being blocked
-  if (kind === "email") {
-    const at = value.indexOf("@")
-    return at > 0 ? `${bucket}:email:***${value.slice(at)}` : `${bucket}:email:***`
+  // By shape as well as by name: setup-pin keys its address under "code", and
+  // the first eight characters of an address are most of somebody's name.
+  if (kind === "email" || value.includes("@")) {
+    const at = value.lastIndexOf("@")
+    return at > 0 ? `${bucket}:${kind}:***${value.slice(at)}` : `${bucket}:${kind}:***`
   }
   return `${bucket}:${kind}:${value.slice(0, 8)}…`
 }

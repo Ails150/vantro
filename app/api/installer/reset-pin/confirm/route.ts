@@ -1,11 +1,21 @@
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
+import { getClientIp, limitCredentialRoute } from '@/lib/rate-limit'
 import bcrypt from 'bcryptjs'
 import { mayHoldPin } from '@/lib/roles'
 
 export async function POST(request: Request) {
   const { token, pin } = await request.json()
   if (!token || !pin || pin.length !== 4) return NextResponse.json({ error: 'Invalid request' }, { status: 400 })
+
+  // 60, not the 20 setup-pin allows: a whole crew sets PINs from invite links
+  // behind one site router, and the token here is 256 bits, so this stops a
+  // loop rather than a guesser.
+  const refusal = await limitCredentialRoute(
+    [{ key: `reset-pin-confirm:ip:${getClientIp(request)}`, max: 60, windowSeconds: 600 }],
+    () => NextResponse.json({ error: 'Too many attempts. Try again in a few minutes.' }, { status: 429 }),
+  )
+  if (refusal) return refusal
 
   const service = await createServiceClient()
   const { data: user } = await service.from('users').select('id, role, works_on_site, pin_reset_expires').eq('pin_reset_token', token).single()

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { createFieldToken } from '@/lib/auth'
-import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
+import { getClientIp, limitCredentialRoute } from '@/lib/rate-limit'
 import bcrypt from 'bcryptjs'
 import { escapeLikePattern } from '@/lib/sql-escape'
 
@@ -15,10 +15,9 @@ const DUMMY_HASH = '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy
 export async function POST(request: Request) {
   // Rate limit: 20 attempts per IP per 10 minutes (allows legit installer retries, blocks brute force)
   const ip = getClientIp(request)
-  const ok = await checkRateLimit(`installer-auth:ip:${ip}`, 20, 600)
-  if (!ok) {
-    return NextResponse.json({ error: 'Too many attempts. Try again in a few minutes.' }, { status: 429 })
-  }
+  const tooMany = () => NextResponse.json({ error: 'Too many attempts. Try again in a few minutes.' }, { status: 429 })
+  const ipRefusal = await limitCredentialRoute([{ key: `installer-auth:ip:${ip}`, max: 20, windowSeconds: 600 }], tooMany)
+  if (ipRefusal) return ipRefusal
 
   const body = await request.json()
 
@@ -62,10 +61,8 @@ export async function POST(request: Request) {
   }
 
   // Per account limit, so rotating IPs does not buy more guesses. 5 per 15 min.
-  const perEmailOk = await checkRateLimit(`installer-auth:email:${email}`, 5, 900)
-  if (!perEmailOk) {
-    return NextResponse.json({ error: 'Too many attempts. Try again in a few minutes.' }, { status: 429 })
-  }
+  const emailRefusal = await limitCredentialRoute([{ key: `installer-auth:email:${email}`, max: 5, windowSeconds: 900 }], tooMany)
+  if (emailRefusal) return emailRefusal
 
   const service = await createServiceClient()
   const { data: user } = await service

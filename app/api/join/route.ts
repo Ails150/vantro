@@ -17,7 +17,7 @@ import { NextResponse } from "next/server"
 import { maybeAutoAssignSoleWorker } from "@/lib/auto-assign"
 import { createServiceClient } from "@/lib/supabase/server"
 import { createFieldToken, verifyInviteToken } from "@/lib/auth"
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
+import { getClientIp, limitCredentialRoute } from "@/lib/rate-limit"
 import { getInitials } from "@/lib/provisioning"
 import { FIELD_ROLES } from "@/lib/roles"
 
@@ -49,12 +49,14 @@ export async function POST(request: Request) {
   const ip = getClientIp(request)
   // A shared link cannot be revoked per person, so the rate limit is the thing
   // standing between a leaked link and someone filling a company with rows.
-  if (!(await checkRateLimit(`join:ip:${ip}`, 10, 3600))) {
-    return NextResponse.json(
+  const refusal = await limitCredentialRoute(
+    [{ key: `join:ip:${ip}`, max: 10, windowSeconds: 3600 }],
+    () => NextResponse.json(
       { error: "Too many attempts from this connection. Try again later." },
       { status: 429 },
-    )
-  }
+    ),
+  )
+  if (refusal) return refusal
 
   const body = await request.json().catch(() => ({}))
   const { token, name, email } = body as { token?: string; name?: string; email?: string }

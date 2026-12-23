@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
-import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
+import { getClientIp, limitCredentialRoute } from '@/lib/rate-limit'
 import bcrypt from 'bcryptjs'
 import { escapeLikePattern } from '@/lib/sql-escape'
 import { mayHoldPin } from '@/lib/roles'
@@ -23,8 +23,11 @@ export async function POST(request: Request) {
   }
 
   const ip = getClientIp(request)
-  const ok = await checkRateLimit(`setup-pin:ip:${ip}`, 20, 600)
-  if (!ok) return NextResponse.json({ error: 'Too many attempts. Try again in a few minutes.' }, { status: 429 })
+  const ipRefusal = await limitCredentialRoute(
+    [{ key: `setup-pin:ip:${ip}`, max: 20, windowSeconds: 600 }],
+    () => NextResponse.json({ error: 'Too many attempts. Try again in a few minutes.' }, { status: 429 }),
+  )
+  if (ipRefusal) return ipRefusal
 
   const service = await createServiceClient()
   let userId: string | null = null
@@ -53,8 +56,11 @@ export async function POST(request: Request) {
     // reasoning. One answer for every failure, so this cannot be used to learn
     // who works where.
     const addr = String(email).trim().toLowerCase()
-    const perEmail = await checkRateLimit(`setup-pin:code:${addr}`, 5, 3600)
-    if (!perEmail) return NextResponse.json({ error: 'Too many attempts. Try again in an hour, or tap Set your PIN in your invite email.' }, { status: 429 })
+    const emailRefusal = await limitCredentialRoute(
+      [{ key: `setup-pin:code:${addr}`, max: 5, windowSeconds: 3600 }],
+      () => NextResponse.json({ error: 'Too many attempts. Try again in an hour, or tap Set your PIN in your invite email.' }, { status: 429 }),
+    )
+    if (emailRefusal) return emailRefusal
     const { data: user } = await service
       .from('users')
       .select('id, pin_hash, role, works_on_site, pin_reset_token, pin_reset_expires')
