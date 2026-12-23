@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
-import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
+import { getClientIp, limitCredentialRoute } from '@/lib/rate-limit'
 import crypto from 'crypto'
 import { escapeLikePattern } from '@/lib/sql-escape'
 import { mayHoldPin } from '@/lib/roles'
@@ -11,11 +11,14 @@ export async function POST(request: Request) {
 
   // Rate limit: per-IP and per-email
   const ip = getClientIp(request)
-  const ipOk = await checkRateLimit(`reset-pin:ip:${ip}`, 10, 3600)
-  const emailOk = await checkRateLimit(`reset-pin:email:${email.trim().toLowerCase()}`, 3, 3600)
-  if (!ipOk || !emailOk) {
-    return NextResponse.json({ success: true }) // silent rate-limit
-  }
+  const refusal = await limitCredentialRoute(
+    [
+      { key: `reset-pin:ip:${ip}`, max: 10, windowSeconds: 3600 },
+      { key: `reset-pin:email:${email.trim().toLowerCase()}`, max: 3, windowSeconds: 3600 },
+    ],
+    () => NextResponse.json({ success: true }), // silent rate-limit
+  )
+  if (refusal) return refusal
 
   const service = await createServiceClient()
   const { data: user } = await service.from('users').select('id, name, email, role, works_on_site').ilike('email', escapeLikePattern(email.trim())).single()

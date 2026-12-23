@@ -91,12 +91,18 @@ export default function InstallerLoginPage() {
   async function handleForgot() {
     if (!email.trim()) { setError('Enter your email address first.'); return }
     setError('')
-    await fetch('/api/installer/reset-pin', {
+    const res = await fetch('/api/installer/reset-pin', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: email.trim() }),
-    }).catch(() => {})
-    // The route answers the same way whether or not the address is known.
+    }).catch(() => null)
+    // The route answers the same way whether or not the address is known, so a
+    // failure here means no email was sent to anybody. Say so.
+    if (!res?.ok) {
+      const data = await res?.json().catch(() => null)
+      setError(data?.error || 'Could not reach Vantro. Check your signal and try again.')
+      return
+    }
     setForgotSent(true)
   }
 

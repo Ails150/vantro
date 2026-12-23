@@ -10,7 +10,7 @@
 // workers, who use Forgot PIN.
 import { NextResponse } from "next/server"
 import { createServiceClient } from "@/lib/supabase/server"
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
+import { getClientIp, limitCredentialRoute } from "@/lib/rate-limit"
 import { escapeLikePattern } from "@/lib/sql-escape"
 import { isFieldRole } from "@/lib/roles"
 import { sendMagicLink } from "@/lib/magic-link"
@@ -21,7 +21,14 @@ export async function POST(request: Request) {
   const done = NextResponse.json({ success: true })
   if (!email || !email.includes("@")) return NextResponse.json({ error: "Enter your email address." }, { status: 400 })
   const ip = getClientIp(request)
-  if (!(await checkRateLimit(`email-link:ip:${ip}`, 10, 3600)) || !(await checkRateLimit(`email-link:email:${email}`, 3, 3600))) return done
+  const refusal = await limitCredentialRoute(
+    [
+      { key: `email-link:ip:${ip}`, max: 10, windowSeconds: 3600 },
+      { key: `email-link:email:${email}`, max: 3, windowSeconds: 3600 },
+    ],
+    () => done, // silent rate-limit
+  )
+  if (refusal) return refusal
   const service = await createServiceClient()
   const { data: user } = await service.from("users").select("id, role, auth_user_id").ilike("email", escapeLikePattern(email)).maybeSingle()
   if (!user || !user.auth_user_id || isFieldRole(user.role)) return done

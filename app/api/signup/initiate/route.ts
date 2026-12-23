@@ -1,7 +1,7 @@
 import { vatCheckoutFields, vatLineRates } from '@/lib/vat'
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
-import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
+import { getClientIp, limitCredentialRoute } from '@/lib/rate-limit'
 import Stripe from 'stripe'
 import { PLANS } from '@/lib/billing'
 import type { Plan } from '@/lib/plan'
@@ -36,10 +36,11 @@ function getStripe(): Stripe {
 export async function POST(request: Request) {
   // Rate limit: 3 signups per IP per hour, prevents Stripe/Supabase pollution
   const ip = getClientIp(request)
-  const ok = await checkRateLimit(`signup:ip:${ip}`, 3, 3600)
-  if (!ok) {
-    return NextResponse.json({ error: 'Too many signup attempts. Try again later.' }, { status: 429 })
-  }
+  const refusal = await limitCredentialRoute(
+    [{ key: `signup:ip:${ip}`, max: 3, windowSeconds: 3600 }],
+    () => NextResponse.json({ error: 'Too many signup attempts. Try again later.' }, { status: 429 }),
+  )
+  if (refusal) return refusal
 
   let body: any
   try {

@@ -92,6 +92,14 @@ jobs:
     # Not on pull_request from a fork: the secrets would not be available and
     # the job would report a pass having run nothing.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # One at a time, across every branch: this job runs against the live site,
+    # and two at once slowed it for customers and tripped the rate limiter
+    # (10 Dec 2026). A newer run waits, and replaces any run already waiting.
+    # The running one is never cancelled, because it would leave its test
+    # accounts behind.
+    concurrency:
+      group: security-suite-live
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:

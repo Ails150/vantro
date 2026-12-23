@@ -20,7 +20,7 @@ import { NextResponse } from "next/server"
 import bcrypt from "bcryptjs"
 import { createClient, createServiceClient } from "@/lib/supabase/server"
 import { looksLikeRecoveryCode, normaliseRecoveryCode } from "@/lib/mfa-recovery"
-import { checkRateLimit } from "@/lib/rate-limit"
+import { limitCredentialRoute } from "@/lib/rate-limit"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -35,14 +35,17 @@ export async function POST(request: Request) {
   // Rate limited per account. Ten live codes drawn from a 50-bit space are not
   // guessable, but an endpoint that compares secrets is worth throttling on
   // principle, and it stops bcrypt being used as a CPU amplifier.
-  const allowed = await checkRateLimit(`mfa-recovery:${user.id}`, 10, 15 * 60)
-  if (!allowed) {
-    console.warn(`[mfa] recovery rate limit hit for auth_user=${user.id}`)
-    return NextResponse.json(
-      { error: "Too many attempts. Wait fifteen minutes and try again." },
-      { status: 429 },
-    )
-  }
+  const refusal = await limitCredentialRoute(
+    [{ key: `mfa-recovery:${user.id}`, max: 10, windowSeconds: 15 * 60 }],
+    () => {
+      console.warn(`[mfa] recovery rate limit hit for auth_user=${user.id}`)
+      return NextResponse.json(
+        { error: "Too many attempts. Wait fifteen minutes and try again." },
+        { status: 429 },
+      )
+    },
+  )
+  if (refusal) return refusal
 
   const body = await request.json().catch(() => null)
   if (!looksLikeRecoveryCode(body?.code)) {
